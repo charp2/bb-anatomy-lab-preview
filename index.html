@@ -860,6 +860,41 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 .brand-logo-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .brand-logo-prev{max-width:200px;max-height:64px;object-fit:contain;border-radius:6px;border:1px solid var(--line);background:var(--film);padding:4px}
 
+/* ---- Body Morph (Anatomy Extremes Explorer) ---- */
+.tbtn.morph-trig{border-color:rgba(143,227,240,.42);color:var(--force)}
+.tbtn.morph-trig[aria-pressed="true"]{background:var(--force);color:var(--film);border-color:var(--force);font-weight:600}
+.stage.morphing .toolbar,.stage.morphing .zoom{opacity:0;pointer-events:none}
+.morphbar{position:absolute;left:10px;right:10px;bottom:10px;z-index:12;display:flex;flex-direction:column;gap:7px;padding:10px 12px;border-radius:14px;background:rgba(11,25,32,.92);border:1px solid rgba(143,227,240,.35);box-shadow:0 12px 32px rgba(0,0,0,.48);-webkit-backdrop-filter:saturate(150%) blur(14px);backdrop-filter:saturate(150%) blur(14px)}
+.morph-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.morph-presets{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;min-width:0;flex:1}
+.morph-presets::-webkit-scrollbar{display:none}
+.morph-presets button{flex:none;border:1px solid var(--line);background:rgba(233,239,236,.04);color:var(--muted);border-radius:999px;padding:4px 10px;min-height:28px;font-size:12px;cursor:pointer;white-space:nowrap}
+.morph-presets button:hover{color:var(--chalk);border-color:rgba(233,239,236,.4)}
+.morph-presets button[aria-pressed="true"]{background:var(--chalk);color:var(--film);border-color:var(--chalk);font-weight:600}
+.morph-acts{display:flex;align-items:center;gap:5px;flex:none}
+.morph-acts .mact{border:1px solid var(--line);background:rgba(233,239,236,.05);color:var(--chalk);border-radius:8px;padding:3px 9px;min-height:28px;font-size:12px;cursor:pointer;white-space:nowrap}
+.morph-acts .mact:hover{border-color:rgba(233,239,236,.48);background:rgba(233,239,236,.1)}
+.morph-acts .mact.apply{border-color:rgba(143,227,240,.45);color:var(--force);font-weight:600}
+.morph-acts .mact.close{width:28px;padding:0;font-size:18px;line-height:1;color:var(--muted)}
+.morph-stats{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-height:22px;font-size:12px;line-height:1.25;color:var(--muted);font-variant-numeric:tabular-nums}
+.morph-stats .ms-dim{color:var(--chalk);font-weight:600}
+.morph-stats .ms-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:rgba(233,239,236,.07);color:var(--chalk);white-space:nowrap}
+.morph-stats .ms-pill b{color:var(--force);font-weight:700}
+.morph-stats .ms-pill.up b{color:var(--warn)}
+.morph-stats .ms-pill.dn b{color:#7ee0b4}
+.morph-slide{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.morph-end{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.morph-end.hi{text-align:right}
+.morph-slide input[type=range]{width:100%;height:26px;accent-color:var(--force);margin:0;cursor:pointer}
+.morph-hint{font-size:11px;font-weight:600;color:var(--force);background:rgba(143,227,240,.12);border-radius:999px;padding:2px 8px;white-space:nowrap;min-width:86px;text-align:center}
+.morph-hint.manual{color:var(--muted);background:rgba(233,239,236,.07)}
+.app.m .stage.morphing .mview{opacity:0;pointer-events:none}
+.app.m .morphbar{left:10px;right:10px;bottom:calc(100% - var(--sy, 78vh) + 78px);padding:9px 10px;gap:6px;transition:bottom .35s var(--spring)}
+.app.m .morph-slide{grid-template-columns:auto minmax(0,1fr) auto}
+.app.m .morph-hint{display:none}
+.app.m .morph-acts .mact.apply{padding:3px 7px;font-size:11.5px}
+
+
 
 
 </style>
@@ -970,6 +1005,24 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           </div>
           <button type="button" class="tbtn" id="paint"></button>
           <button type="button" class="tbtn dot" id="forces" aria-pressed="true">Forces</button>
+          <button type="button" class="tbtn morph-trig" id="morphBtn" aria-pressed="false" title="Explore short vs. long body proportions live">Body morph</button>
+        </div>
+        <div class="morphbar" id="morphBar" role="region" aria-label="Body proportions extremes explorer" hidden>
+          <div class="morph-top">
+            <div class="morph-presets" id="morphPresets" role="group" aria-label="Proportion to sweep"></div>
+            <div class="morph-acts">
+              <button type="button" class="mact" id="morphReplay" title="Replay extremes sweep" aria-label="Replay sweep">↻</button>
+              <button type="button" class="mact apply" id="morphApply" title="Save these proportions to active profile">Keep build</button>
+              <button type="button" class="mact close" id="morphClose" aria-label="Exit body morph" title="Reset &amp; close">×</button>
+            </div>
+          </div>
+          <div class="morph-stats" id="morphStats" aria-live="polite"></div>
+          <div class="morph-slide">
+            <span class="morph-end" id="morphLo">Short</span>
+            <input type="range" id="morphRange" min="-100" max="100" step="1" value="-100" aria-label="Body proportion extreme">
+            <span class="morph-end hi" id="morphHi">Long</span>
+            <span class="morph-hint" id="morphHint">Sweeping…</span>
+          </div>
         </div>
         <div class="zoom" role="group" aria-label="Zoom">
           <button type="button" class="zbtn" id="zIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
@@ -1149,6 +1202,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         </div>
       </section>
       <p class="note">Type any tape-measure number or drag a slider. Every bone, muscle, lever and predicted max updates for this body. Unedited segments follow typical proportions for your height.</p>
+      <div class="bacts"><button type="button" class="rbtn" id="youMorphBtn">Watch short vs. long body morph live →</button></div>
       <div id="build" class="build"></div>
       <div class="bacts"><button type="button" class="chip" id="resetSeg">Use typical proportions</button></div>
       <h2>Maxes</h2>
@@ -6867,7 +6921,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   LAB.ATLAS = { A, ORIGIN_DISTAL };
 })();
 
-// generated by tools/checks.cjs on 2026-11-26 — do not edit
+// generated by tools/checks.cjs on 2026-11-28 — do not edit
 (function () { const LAB = (globalThis.LAB = globalThis.LAB || {}); LAB.CHECKS = {"lifter":{"height":178,"mass":81},"refs":{"squat":150,"bench":110,"deadlift":200,"ohp":65},"checks":[{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, conventional deadlift","study":0.976,"model":0.721,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, conventional deadlift","study":0.995,"model":0.742,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, conventional deadlift","study":0.655,"model":0.589,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, conventional deadlift","study":0.885,"model":0.558,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, conventional deadlift","study":0.909,"model":2.522,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, conventional deadlift","study":0.991,"model":0.805,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, sumo deadlift","study":1.042,"model":0.834,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, sumo deadlift","study":0.98,"model":0.886,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, sumo deadlift","study":0.669,"model":0.586,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, sumo deadlift","study":0.632,"model":0.623,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, sumo deadlift","study":0.928,"model":null,"note":"the model barely uses it below the knees","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, sumo deadlift","study":0.897,"model":0.882,"note":"","tol":0.2,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, conventional deadlift","study":1.27,"model":1.357,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, sumo deadlift","study":1.27,"model":1.375,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, trap-bar deadlift","study":1.591,"model":1.393,"tol":0.3,"ok":true},{"src":"lee18","kind":"exercise","label":"Glutes: Romanian ÷ conventional deadlift","study":0.91,"model":0.971,"tol":0.2,"ok":true},{"src":"lee18","kind":"exercise","label":"Front quad: Romanian ÷ conventional deadlift","study":0.431,"model":0.217,"tol":0.2,"ok":false},{"src":"andersen18","kind":"exercise","label":"Outer hamstring: trap-bar ÷ conventional deadlift","study":0.781,"model":0.936,"tol":0.15,"ok":false},{"src":"ridao20","kind":"exercise","label":"Front shoulder: 30° incline ÷ flat bench","study":1.269,"model":1.315,"tol":0.25,"ok":true},{"src":"larsen21","kind":"strength","label":"Max bench, close grip ÷ standard","study":0.952,"model":0.74,"note":"narrow vs medium grip, same lifters","tol":0.06,"ok":false},{"src":"larsen21","kind":"strength","label":"Max bench, wide grip ÷ standard","study":1.008,"model":0.96,"note":"wide vs medium grip, same lifters","tol":0.06,"ok":true},{"src":"ridao20","kind":"strength","label":"Max bench, 30° incline ÷ standard","study":0.778,"model":0.725,"note":"30° incline vs flat, same lifters","tol":0.06,"ok":true},{"src":"andersen18","kind":"strength","label":"Max deadlift, trap bar ÷ standard","study":1.019,"model":0.906,"note":"hex bar vs barbell, same lifters","tol":0.06,"ok":false},{"src":"coratella22","kind":"strength","label":"Max overhead press, behind the neck ÷ standard","study":0.927,"model":0.954,"note":"behind the neck vs front, same lifters","tol":0.06,"ok":true}],"dyn":[{"src":"shoji25","kind":"bend","label":"Hip-to-bar lever, deadlift at 90% ÷ 60% 1RM","study":0.95,"model":0.937,"tol":0.02,"ok":true},{"src":"escamilla01","kind":"rom","label":"Bar travel, sumo ÷ conventional deadlift","study":0.9,"model":0.926,"tol":0.05,"note":"the national-meet summary gives 0.82 (Cissik on Escamilla 2000)","ok":true},{"src":"swinton11","kind":"scale","label":"Peak low-back moment, deadlift at 80% ÷ 10% 1RM","study":1.824,"model":3.482,"tol":0.3,"ok":false},{"src":"chol","kind":"moment","label":"Peak low-back moment, 90 kg lifter, 260 kg conventional deadlift, N·m","study":988,"model":1072.819,"tol":120,"ok":true},{"src":"chol","kind":"moment","label":"Sumo ÷ conventional peak low-back moment","study":0.9,"model":0.792,"tol":0.06,"ok":false}]}; })();
 
 /* msk: whole-body muscle-level static optimization.
@@ -15957,6 +16011,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     });
     setCamFor(lift, !fromHash && !RM);
     buildVariants(); buildTune(); buildNotes(); paintScrub(); touchConfig(true); updatePick();
+    if (morph && morph.active) { S.u = keyUForLift(lift); $('scrub').value = Math.round(S.u * 1000); morph.presetId = defaultMorphPresetFor(lift); renderMorphUI(); replayMorphSweep(); }
     if (!fromHash) { try { location.replace('#' + lift); } catch (e) { /* ignore */ } }
   }
   $('lifts').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLift(b.dataset.lift); });
@@ -17224,7 +17279,11 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   $('you').addEventListener('click', () => { buildRoster(); buildLifter(); openPop('youSheet'); });
   for (const id of POPS) if ($(id)) $(id).addEventListener('click', (e) => { if (e.target.id === id || e.target.closest('[data-close]')) closePops(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (!$('welcome').hidden) { $('wSkip').click(); return; } closePops(); return; }
+    if (e.key === 'Escape') {
+      if (!$('welcome').hidden) { $('wSkip').click(); return; }
+      if (morph && morph.active) { closeMorph(false); return; }
+      closePops(); return;
+    }
     if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && S.mode === 'single' && !phone.on() && movList().length > 4) {
       e.preventDefault(); S.moveQuery = ''; if ($('moveSearch')) $('moveSearch').value = ''; buildMovePop(); openPop('movePop');
     }
@@ -17584,8 +17643,9 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
     return fl;
   }
+  const morph = { active: false, presetId: 'femur', t: -1, gen: 0, sweeping: false, sweepMs: 0, saved: null, base: null };
   function draw() {
-    const key = S.u.toFixed(4);
+    const key = S.u.toFixed(4) + (morph.active ? '|m' + morph.gen : '');
     const selRow = S.sel ? L.ROWS.find((r) => r.id === S.sel) : null, selSet = selRow ? new Set(selRow.ids) : null;
     if (S.mode === 'compare' && cmpRep) {
       if (!cur || cur.key !== key || cur.gen !== cmpRep) {
@@ -17611,6 +17671,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       if (S.playing) $('scrub').value = Math.round(S.u * 1000);
       if ((frameN++ & 1) === 0 || !S.playing) { liveCompare(); if (S.sel) updatePick(); }
       liveBoards(!S.playing); liveStory(); livePhases();
+      if (morph.active) updateMorphStats();
       updateRail();
       return;
     }
@@ -17638,6 +17699,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       else if (S.tab === 'joints') liveJoints();
       if (S.sel || S.selJoint) updatePick();
     }
+    if (morph.active) updateMorphStats();
     updateRail();
   }
 
@@ -18380,6 +18442,307 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   if ($('studioExportHtml')) $('studioExportHtml').addEventListener('click', exportClientReportHtml);
   if ($('studioRecordVid')) $('studioRecordVid').addEventListener('click', record3DLoopVideo);
 
+  // ---------------- Body Morph (Anatomy Extremes Explorer) ----------------
+  const MORPH_PRESETS = [
+    {
+      id: 'femur', label: 'Femur / Torso', lo: 'Short femurs', hi: 'Long femurs',
+      apply(base, t) {
+        const sc = (base.height || 175) / 175;
+        const rF = ((L.SEGREF && L.SEGREF.femur) || 43) * sc;
+        const rT = ((L.SEGREF && L.SEGREF.torsoCm) || 56.5) * sc;
+        const out = Object.assign({}, base);
+        out.femur = +(rF * (1 + 0.16 * t)).toFixed(1);
+        out.torsoCm = +(rT * (1 - 0.12 * t)).toFixed(1);
+        out.torso = out.torsoCm / rT;
+        return out;
+      },
+      dimText(b, lf) {
+        const f = b.Lf * 100, tr = (b.LS[1] + b.TL[1] + b.CT[1]) * 100;
+        const dLen = (cm) => S.unit === 'kg' ? cm.toFixed(1) + ' cm' : (cm / CM_IN).toFixed(1) + ' in';
+        return 'Femur ' + dLen(f) + ' · Torso ' + dLen(tr) + ' (F/T ' + (f / Math.max(1, tr)).toFixed(2) + ')';
+      },
+    },
+    {
+      id: 'arms', label: 'Arm length', lo: 'Short arms', hi: 'Long arms',
+      apply(base, t) {
+        const sc = (base.height || 175) / 175;
+        const rU = ((L.SEGREF && L.SEGREF.upper) || 30) * sc;
+        const rFa = ((L.SEGREF && L.SEGREF.forearm) || 26) * sc;
+        const rHa = ((L.SEGREF && L.SEGREF.hand) || 19) * sc;
+        const out = Object.assign({}, base);
+        out.upper = +(rU * (1 + 0.14 * t)).toFixed(1);
+        out.forearm = +(rFa * (1 + 0.14 * t)).toFixed(1);
+        out.hand = +(rHa * (1 + 0.08 * t)).toFixed(1);
+        return out;
+      },
+      dimText(b) {
+        const arm = (b.Lh + b.Lfa + b.hand) * 100;
+        const span = L.wingspan ? L.wingspan(b) : (200 * 0.955 * (b.GH[2] + b.Lh + b.Lfa + b.hand));
+        const dLen = (cm) => S.unit === 'kg' ? Math.round(cm) + ' cm' : (cm / CM_IN).toFixed(1) + ' in';
+        return 'Arm ' + dLen(arm) + ' · Wingspan ' + dLen(span);
+      },
+    },
+    {
+      id: 'torso', label: 'Torso', lo: 'Short torso', hi: 'Long torso',
+      apply(base, t) {
+        const sc = (base.height || 175) / 175;
+        const rT = ((L.SEGREF && L.SEGREF.torsoCm) || 56.5) * sc;
+        const out = Object.assign({}, base);
+        out.torsoCm = +(rT * (1 + 0.16 * t)).toFixed(1);
+        out.torso = out.torsoCm / rT;
+        return out;
+      },
+      dimText(b) {
+        const tr = (b.LS[1] + b.TL[1] + b.CT[1]) * 100;
+        return 'Torso ' + (S.unit === 'kg' ? tr.toFixed(1) + ' cm' : (tr / CM_IN).toFixed(1) + ' in');
+      },
+    },
+    {
+      id: 'shank', label: 'Shins', lo: 'Short shins', hi: 'Long shins',
+      apply(base, t) {
+        const sc = (base.height || 175) / 175;
+        const rS = ((L.SEGREF && L.SEGREF.shank) || 43) * sc;
+        const out = Object.assign({}, base);
+        out.shank = +(rS * (1 + 0.15 * t)).toFixed(1);
+        return out;
+      },
+      dimText(b) {
+        const sh = b.Ls * 100;
+        return 'Shin ' + (S.unit === 'kg' ? sh.toFixed(1) + ' cm' : (sh / CM_IN).toFixed(1) + ' in');
+      },
+    },
+    {
+      id: 'shoulders', label: 'Shoulders', lo: 'Narrow', hi: 'Broad',
+      apply(base, t) {
+        const sc = (base.height || 175) / 175;
+        const rW = ((L.SEGREF && L.SEGREF.shoulderW) || 40) * sc;
+        const out = Object.assign({}, base);
+        out.shoulderW = +(rW * (1 + 0.16 * t)).toFixed(1);
+        return out;
+      },
+      dimText(b) {
+        const w = b.baw * 100;
+        return 'Shoulders ' + (S.unit === 'kg' ? w.toFixed(1) + ' cm' : (w / CM_IN).toFixed(1) + ' in');
+      },
+    },
+  ];
+  const MORPH_BY_ID = {};
+  for (const p of MORPH_PRESETS) MORPH_BY_ID[p.id] = p;
+
+  function defaultMorphPresetFor(lift) {
+    if (lift === 'bench' || lift === 'ohp' || lift === 'dip') return 'arms';
+    return 'femur';
+  }
+  function morphOrderFor(lift) {
+    if (lift === 'bench' || lift === 'ohp' || lift === 'dip') return ['arms', 'shoulders', 'torso', 'femur'];
+    if (lift === 'deadlift' || lift === 'power_clean') return ['femur', 'arms', 'torso', 'shank'];
+    return ['femur', 'torso', 'shank', 'arms'];
+  }
+  function keyUForLift(lift) {
+    const cfg = S.mode === 'compare' && cmpRep ? cmpRep.a.cfg : single();
+    const tp = tempoFor(cfg);
+    if (lift === 'squat') {
+      const ph = tp && tp.phases ? tp.phases().map(phaseTuple).find((p) => /bottom|hole|pause/i.test(p.label)) : null;
+      return ph ? (ph.u0 + ph.u1) * 0.5 : 0.625;
+    }
+    if (lift === 'deadlift') {
+      const cu = tp && (tp.primaryConcU || tp.concU);
+      return cu ? clamp(cu[0] + 0.04, 0.15, 0.35) : 0.22;
+    }
+    if (lift === 'bench' || lift === 'dip') {
+      const ph = tp && tp.phases ? tp.phases().map(phaseTuple).find((p) => /bottom|pause|touch|chest/i.test(p.label)) : null;
+      return ph ? (ph.u0 + ph.u1) * 0.5 : 0.5;
+    }
+    if (lift === 'ohp') {
+      const cu = tp && (tp.primaryConcU || tp.concU);
+      return cu ? clamp(cu[0] + 0.06, 0.12, 0.30) : 0.18;
+    }
+    if (lift === 'power_clean') return 0.16;
+    return 0.5;
+  }
+  function readMorphSnap(f) {
+    if (!f || !f.pose || !f.res) return null;
+    const ty = L.M.col(f.pose.frames.thorax.R, 1);
+    const leanDeg = Math.round(deg(Math.atan2(ty[0], ty[1])));
+    const j = f.res.joints || {};
+    return {
+      leanDeg,
+      hip: j.hip ? Math.abs(j.hip.M || 0) : 0,
+      knee: j.knee ? Math.abs(j.knee.M || 0) : 0,
+      lumbar: j.lumbar ? Math.abs(j.lumbar.M || 0) : 0,
+      shoulder: j.shoulder ? Math.abs(j.shoulder.M || 0) : 0,
+      elbow: j.elbow ? Math.abs(j.elbow.M || 0) : 0,
+    };
+  }
+  function applyMorphT(tVal, fromUser) {
+    if (!morph.active || !morph.saved) return;
+    const p = MORPH_BY_ID[morph.presetId] || MORPH_PRESETS[0];
+    morph.t = clamp(tVal, -1, 1);
+    if (fromUser) {
+      morph.sweeping = false;
+      const hint = $('morphHint');
+      if (hint) { hint.textContent = 'Drag to explore'; hint.classList.add('manual'); }
+    }
+    const lf = p.apply(morph.saved.lifter, morph.t);
+    S.lifter = lf;
+    body = L.makeBody(lf);
+    // Keep underlying muscle strength capacities constant ("same athlete, different bone levers")
+    if (caps) caps = Object.assign({}, morph.saved.caps, { body });
+    rest = L.restLengths(body);
+    morph.gen += 1;
+    const rg = $('morphRange');
+    if (rg && document.activeElement !== rg) rg.value = String(Math.round(morph.t * 100));
+    markDirty();
+  }
+  function captureMorphBase() {
+    if (!morph.active || !morph.saved) return;
+    const p = MORPH_BY_ID[morph.presetId] || MORPH_PRESETS[0];
+    const lfLo = p.apply(morph.saved.lifter, -1);
+    const bLo = L.makeBody(lfLo);
+    const prevBody = body, prevCaps = caps;
+    body = bLo;
+    caps = Object.assign({}, morph.saved.caps, { body: bLo });
+    const cfg = S.mode === 'compare' && cmpRep ? cmpRep.a.cfg : single();
+    const fLo = computeFor(cfg, S.u);
+    morph.base = readMorphSnap(fLo);
+    body = prevBody;
+    caps = prevCaps;
+  }
+  function updateMorphStats() {
+    const el = $('morphStats');
+    if (!el || !morph.active || !cur) return;
+    const p = MORPH_BY_ID[morph.presetId] || MORPH_PRESETS[0];
+    const now = readMorphSnap(cur);
+    const b0 = morph.base || now;
+    if (!now) return;
+    const lift = S.mode === 'compare' && cmpRep ? cmpRep.a.lift : S.lift;
+    const isUpper = lift === 'bench' || lift === 'ohp' || lift === 'dip';
+    const pill = (name, valTxt, deltaNum, deltaTxt) => {
+      const cls = deltaNum > 3 ? ' up' : deltaNum < -3 ? ' dn' : '';
+      return '<span class="ms-pill' + cls + '">' + esc(name) + ' <b>' + esc(valTxt) + (deltaTxt ? ' (' + esc(deltaTxt) + ')' : '') + '</b></span>';
+    };
+    const dPct = (curV, baseV) => {
+      if (!(baseV > 12)) return { n: 0, s: '' };
+      const q = Math.round(((curV / baseV) - 1) * 100);
+      if (Math.abs(q) < 2) return { n: 0, s: '0%' };
+      return { n: q, s: (q > 0 ? '+' : '−') + Math.abs(q) + '%' };
+    };
+    const parts = ['<span class="ms-dim">' + esc(p.dimText(body, S.lifter)) + '</span>'];
+    if (isUpper) {
+      if (now.shoulder > 10) { const d = dPct(now.shoulder, b0.shoulder); parts.push(pill('Shoulder', fN(now.shoulder) + ' N·m', d.n, d.s)); }
+      if (now.elbow > 10) { const d = dPct(now.elbow, b0.elbow); parts.push(pill('Elbow', fN(now.elbow) + ' N·m', d.n, d.s)); }
+    } else {
+      if (Math.abs(now.leanDeg) <= 95 && Math.abs(b0.leanDeg) <= 95) {
+        const dL = now.leanDeg - b0.leanDeg;
+        const lTxt = b0.leanDeg !== now.leanDeg ? b0.leanDeg + '° → ' + now.leanDeg + '°' : now.leanDeg + '°';
+        parts.push(pill('Torso lean', lTxt, dL, ''));
+      }
+      if (now.hip > 20) { const d = dPct(now.hip, b0.hip); parts.push(pill('Hip', fN(now.hip) + ' N·m', d.n, d.s)); }
+      if (now.lumbar > 20) { const d = dPct(now.lumbar, b0.lumbar); parts.push(pill('Low back', fN(now.lumbar) + ' N·m', d.n, d.s)); }
+      else if (now.knee > 20) { const d = dPct(now.knee, b0.knee); parts.push(pill('Knee', fN(now.knee) + ' N·m', d.n, d.s)); }
+    }
+    el.innerHTML = parts.join('');
+  }
+  function renderMorphUI() {
+    const lift = S.mode === 'compare' && cmpRep ? cmpRep.a.lift : S.lift;
+    const ids = morphOrderFor(lift);
+    const p = MORPH_BY_ID[morph.presetId] || MORPH_PRESETS[0];
+    if ($('morphPresets')) {
+      $('morphPresets').innerHTML = ids.map((id) => {
+        const pr = MORPH_BY_ID[id];
+        return '<button type="button" data-mp="' + id + '" aria-pressed="' + (id === p.id) + '">' + esc(pr.label) + '</button>';
+      }).join('');
+    }
+    if ($('morphLo')) $('morphLo').textContent = p.lo;
+    if ($('morphHi')) $('morphHi').textContent = p.hi;
+    if ($('morphBtn')) $('morphBtn').setAttribute('aria-pressed', morph.active);
+    if ($('morphBar')) $('morphBar').hidden = !morph.active;
+    stage.classList.toggle('morphing', morph.active);
+  }
+  function replayMorphSweep() {
+    if (!morph.active) return;
+    captureMorphBase();
+    const hint = $('morphHint');
+    if (RM) {
+      morph.sweeping = false;
+      applyMorphT(1, false);
+      if (hint) { hint.textContent = 'Drag to explore'; hint.classList.add('manual'); }
+      return;
+    }
+    morph.sweeping = true;
+    morph.sweepMs = 0;
+    applyMorphT(-1, false);
+    if (hint) { hint.textContent = 'Sweeping…'; hint.classList.remove('manual'); }
+    wake();
+  }
+  function startMorph(presetId) {
+    closePops();
+    const lift = S.mode === 'compare' && cmpRep ? cmpRep.a.lift : S.lift;
+    if (!morph.active) {
+      morph.saved = {
+        lifter: Object.assign({}, S.lifter),
+        body,
+        caps,
+        rest,
+        playing: S.playing,
+        u: S.u,
+      };
+      morph.active = true;
+      S.playing = false;
+      updatePlay();
+      S.u = keyUForLift(lift);
+      $('scrub').value = Math.round(S.u * 1000);
+      if (phone.on()) phone.snap('low', false);
+    }
+    morph.presetId = (presetId && MORPH_BY_ID[presetId]) ? presetId : defaultMorphPresetFor(lift);
+    renderMorphUI();
+    replayMorphSweep();
+  }
+  function closeMorph(keepBuild) {
+    if (!morph.active) return;
+    const saved = morph.saved;
+    const keptLifter = keepBuild ? Object.assign({}, S.lifter) : null;
+    morph.active = false;
+    morph.sweeping = false;
+    morph.saved = null;
+    morph.base = null;
+    renderMorphUI();
+    if (keepBuild && keptLifter) {
+      S.lifter = keptLifter;
+      save();
+      reconfigure();
+      buildLifter();
+      showToast('Applied morphed proportions to active profile');
+    } else if (saved) {
+      S.lifter = saved.lifter;
+      body = saved.body;
+      caps = saved.caps;
+      rest = saved.rest;
+      S.u = saved.u;
+      $('scrub').value = Math.round(S.u * 1000);
+      S.playing = saved.playing;
+      updatePlay();
+      cur = null; curB = null;
+      markDirty();
+    }
+  }
+  if ($('morphBtn')) $('morphBtn').addEventListener('click', () => {
+    if (morph.active) closeMorph(false); else startMorph();
+  });
+  if ($('youMorphBtn')) $('youMorphBtn').addEventListener('click', () => { startMorph(); });
+  if ($('morphClose')) $('morphClose').addEventListener('click', () => closeMorph(false));
+  if ($('morphApply')) $('morphApply').addEventListener('click', () => closeMorph(true));
+  if ($('morphReplay')) $('morphReplay').addEventListener('click', replayMorphSweep);
+  if ($('morphPresets')) $('morphPresets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mp]'); if (!b) return;
+    morph.presetId = b.dataset.mp;
+    renderMorphUI();
+    replayMorphSweep();
+  });
+  if ($('morphRange')) $('morphRange').addEventListener('input', (e) => {
+    applyMorphT((+e.target.value) / 100, true);
+  });
+
   function tick(t) {
     rafId = 0;
     if (document.hidden) { lastT = 0; return; }
@@ -18402,7 +18765,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 
     // Pace passive playback (30 fps focused hardware, 8 fps unfocused, 10 fps software WebGL)
     // while keeping interactive drag/orbit/scrub/glide at full native refresh rate!
-    const interactive = _dirty || !!camTo || layerMoving;
+    const interactive = _dirty || !!camTo || layerMoving || morph.sweeping;
     if (!interactive && S.playing) {
       const minMs = isSoft ? 100 : (!focused ? 125 : 33);
       if (t - lastDrawT < minMs) {
@@ -18415,6 +18778,19 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     lastT = t;
     let moving = false;
     if (S.playing) { S.u = (S.u + (dt * S.speed) / repT()) % 1; flowT += dt * (0.4 + 0.6 * S.speed); moving = true; }
+    if (morph.active && morph.sweeping) {
+      morph.sweepMs += (dt || 0.016) * 1000;
+      const holdMs = 450, sweepDur = 3400;
+      const frac = clamp((morph.sweepMs - holdMs) / sweepDur, 0, 1);
+      const eased = frac * frac * (3 - 2 * frac);
+      applyMorphT(-1 + 2 * eased, false);
+      if (morph.sweepMs >= holdMs + sweepDur) {
+        morph.sweeping = false;
+        const hint = $('morphHint');
+        if (hint) { hint.textContent = 'Drag to explore'; hint.classList.add('manual'); }
+      }
+      moving = true;
+    }
     if (layerMoving) { const st = Math.min(0.05, dt || 0.016) * 1.15; S.layer += clamp(S.layerTo - S.layer, -st, st); moving = true; }
     if (camTo) {
       const k = 1 - Math.exp(-Math.min(0.05, dt || 0.016) * 7), c = R.cam;
@@ -18428,7 +18804,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       moving = true;
     }
     if ((moving || _dirty) && body && !cfgDirty) { _dirty = false; lastDrawT = t; draw(); }
-    const needMore = S.playing || !!camTo || (!railDrag && Math.abs(S.layer - S.layerTo) > 1e-3) || _dirty;
+    const needMore = S.playing || !!camTo || morph.sweeping || (!railDrag && Math.abs(S.layer - S.layerTo) > 1e-3) || _dirty;
     if (needMore && !document.hidden) rafId = requestAnimationFrame(tick);
     else lastT = 0;
   }
@@ -18503,7 +18879,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => ({ lift: S.lift, variant: S.variant, load: S.load, tab: S.tab, mode: S.mode, cmp: S.cmp, paint: S.paint }));
   if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
-  window.__lab = { setCam: (o) => { camTo = null; Object.assign(R.cam, o); markDirty(); }, S, R, R2, setLift, setTab, setVariant, selectRow, selectJoint, setMode, setPair, buildComparePanel, draw: () => { markDirty(); }, _rafActive: () => !!rafId, encodeShareUrl: currentShareUrl, applyDeepLink: applyDeepLinkRuntime, switchClient: switchClientProfile, showToast, captureMoment: captureCurrentMoment, buildReportHtml: () => (ST ? ST.buildClientReportHTML(buildClientReportPayload()) : ''), recordLoop: record3DLoopVideo };
+  window.__lab = { setCam: (o) => { camTo = null; Object.assign(R.cam, o); markDirty(); }, S, R, R2, setLift, setTab, setVariant, selectRow, selectJoint, setMode, setPair, buildComparePanel, draw: () => { markDirty(); }, _rafActive: () => !!rafId, encodeShareUrl: currentShareUrl, applyDeepLink: applyDeepLinkRuntime, switchClient: switchClientProfile, showToast, captureMoment: captureCurrentMoment, buildReportHtml: () => (ST ? ST.buildClientReportHTML(buildClientReportPayload()) : ''), recordLoop: record3DLoopVideo, startMorph, setMorphT: (v) => applyMorphT(v, true), closeMorph };
 })();
 
 </script>
