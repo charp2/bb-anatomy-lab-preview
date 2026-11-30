@@ -861,6 +861,16 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 .brand-logo-prev{max-width:200px;max-height:64px;object-fit:contain;border-radius:6px;border:1px solid var(--line);background:var(--film);padding:4px}
 
 /* ---- Body Morph (Anatomy Extremes Explorer) ---- */
+.sharebtn.morphtop{border-color:rgba(143,227,240,.52);color:var(--force);background:rgba(143,227,240,.08);font-weight:600}
+.sharebtn.morphtop:hover{border-color:var(--force);background:rgba(143,227,240,.16)}
+.sharebtn.morphtop[aria-pressed="true"]{background:var(--force);color:var(--film);border-color:var(--force)}
+@media (max-width:1180px){.top #youSum{display:none}.top .you{padding:4px 8px 4px 4px}}
+@media (max-width:960px){.sharebtn.morphtop span{display:inline}.sharebtn.morphtop{padding:6px 10px}}
+@media (min-width:860px){.app:not([data-embed="1"]):not([data-studio="1"]) #morphBtn{display:none}}
+.app.m .mmorph{position:absolute;z-index:6;left:12px;top:calc(var(--sy) - 128px);display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 13px;border-radius:999px;border:1px solid rgba(143,227,240,.45);background:var(--material);color:var(--force);font-size:13px;font-weight:600;cursor:pointer;-webkit-backdrop-filter:saturate(160%) blur(18px);backdrop-filter:saturate(160%) blur(18px);box-shadow:0 4px 16px rgba(0,0,0,.3);transition:top .45s var(--spring),opacity .2s}
+.app.m .mmorph svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app.m .stage.morphing .mmorph,.app.m[data-det="full"] .mmorph,.app[data-embed="1"] .mmorph,.app[data-studio="1"] .mmorph{opacity:0;pointer-events:none}
+.app.m.sheetdrag .mmorph{transition:none}
 .tbtn.morph-trig{border-color:rgba(143,227,240,.42);color:var(--force)}
 .tbtn.morph-trig[aria-pressed="true"]{background:var(--force);color:var(--film);border-color:var(--force);font-weight:600}
 .stage.morphing .toolbar,.stage.morphing .zoom{opacity:0;pointer-events:none}
@@ -907,6 +917,10 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       <button type="button" data-mode="single" aria-pressed="true">One lift</button>
       <button type="button" data-mode="compare" aria-pressed="false">Compare two</button>
     </div>
+    <button type="button" class="sharebtn morphtop" id="morphTopBtn" aria-pressed="false" title="Watch short vs. long body proportions morph live">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+      <span>Body morph</span>
+    </button>
     <button type="button" class="you" id="you" aria-haspopup="dialog"><span class="yl" id="youLabel">You</span><span id="youSum"></span></button>
     <button type="button" class="sharebtn" id="shareBtn" aria-haspopup="dialog" title="Share exact view link">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l2.92-2.92a5 5 0 0 0-7.07-7.07l-1.68 1.67"/><path d="M14 11a5 5 0 0 0-7.54-.54L3.54 13.38a5 5 0 0 0 7.07 7.07l1.67-1.67"/></svg>
@@ -967,6 +981,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           <button type="button" class="mround" id="mYou" aria-haspopup="dialog" aria-label="You: body and maxes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.3 7.2-5.3s6 1.7 7.2 5.3"/></svg><span class="typdot" hidden></span></button>
         </div>
         <button type="button" class="mround mview m-only" id="mView" aria-haspopup="dialog" aria-label="View options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        <button type="button" class="mmorph m-only" id="mMorph" aria-pressed="false" aria-label="Explore short vs long body proportions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg><span>Morph</span></button>
         <canvas id="cv" aria-label="Drag to rotate, right-drag or Shift-drag to pan, scroll to zoom. Tap a muscle or a joint to inspect it."></canvas>
         <canvas id="cv2" aria-label="Second lifter, same view. Drag to rotate both." hidden></canvas>
         <div class="tag tagA only-compare" id="tagA"></div>
@@ -18655,7 +18670,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
     if ($('morphLo')) $('morphLo').textContent = p.lo;
     if ($('morphHi')) $('morphHi').textContent = p.hi;
-    if ($('morphBtn')) $('morphBtn').setAttribute('aria-pressed', morph.active);
+    for (const id of ['morphBtn', 'morphTopBtn', 'mMorph']) if ($(id)) $(id).setAttribute('aria-pressed', morph.active);
     if ($('morphBar')) $('morphBar').hidden = !morph.active;
     stage.classList.toggle('morphing', morph.active);
   }
@@ -18726,9 +18741,11 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       markDirty();
     }
   }
-  if ($('morphBtn')) $('morphBtn').addEventListener('click', () => {
-    if (morph.active) closeMorph(false); else startMorph();
-  });
+  for (const id of ['morphBtn', 'morphTopBtn', 'mMorph']) {
+    if ($(id)) $(id).addEventListener('click', () => {
+      if (morph.active) closeMorph(false); else startMorph();
+    });
+  }
   if ($('youMorphBtn')) $('youMorphBtn').addEventListener('click', () => { startMorph(); });
   if ($('morphClose')) $('morphClose').addEventListener('click', () => closeMorph(false));
   if ($('morphApply')) $('morphApply').addEventListener('click', () => closeMorph(true));
