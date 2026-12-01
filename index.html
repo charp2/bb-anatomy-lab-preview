@@ -904,10 +904,13 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 .app.m .morph-hint{display:none}
 .app.m .morph-acts .mact.apply{padding:3px 7px;font-size:11.5px}
 
-/* ---- Independent Body Sliders: Derived Composite Readouts ---- */
-.bderived{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--line2)}
-.bder-item{display:inline-flex;align-items:baseline;gap:5px;padding:3px 9px;border-radius:8px;background:rgba(233,239,236,.04);border:1px solid var(--line2);font-size:12px;font-variant-numeric:tabular-nums}
-.bder-item small{color:var(--faint);font-size:11px;font-weight:500}
+/* ---- Independent Body Sliders: Mode Switch & Derived Composite Readouts ---- */
+.bmodebar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding:6px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--line2)}
+.bmode{flex:none}
+.bmode button{padding:3px 10px;min-height:26px;font-size:11.5px}
+.bderived{display:flex;flex-wrap:wrap;gap:5px}
+.bder-item{display:inline-flex;align-items:baseline;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(233,239,236,.04);border:1px solid var(--line2);font-size:11.5px;font-variant-numeric:tabular-nums}
+.bder-item small{color:var(--faint);font-size:10.5px;font-weight:500}
 .bder-item b{color:var(--chalk);font-weight:600}
 
 /* ---- Single-Muscle Tendons & Ligaments Explorer ---- */
@@ -18582,16 +18585,19 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   const MEASURE_META = {
     height:     { label: 'Height',             hint: 'standing height',              kind: 'height', stepCm: 1,   stepIn: 0.5, decCm: 0, decIn: 1 },
     mass:       { label: 'Body mass',          hint: 'bodyweight',                   kind: 'mass',   stepKg: 1,   stepLb: 1,   decKg: 0, decLb: 0 },
+    span:       { label: 'Wingspan',           hint: 'fingertip to fingertip',       kind: 'len',    stepCm: 1,   stepIn: 0.5, decCm: 1, decIn: 1 },
     shoulderW:  { label: 'Shoulder width',     hint: 'acromion to acromion',         kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
     upper:      { label: 'Upper arm',          hint: 'shoulder joint to elbow',      kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
     forearm:    { label: 'Forearm',            hint: 'elbow to wrist',               kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
     hand:       { label: 'Hand',               hint: 'wrist to middle fingertip',    kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
+    legLength:  { label: 'Full leg length',    hint: 'hip (trochanter) to floor',    kind: 'len',    stepCm: 0.5, stepIn: 0.5, decCm: 1, decIn: 1 },
     femur:      { label: 'Femur (thigh)',      hint: 'hip joint to knee',            kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
     shank:      { label: 'Lower leg (shin)',   hint: 'knee to ankle',                kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
     torsoCm:    { label: 'Torso',              hint: 'hip to shoulder',              kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
   };
   const ALL_MEASURE_KEYS = Object.keys(MEASURE_META);
   const grpOpen = { arms: true, legs: true };
+  const grpMode = { arms: 'span', legs: 'seg' }; // arms: 'span' | 'seg', legs: 'total' | 'seg'
 
   function setLeafCm(k, cmVal) {
     const t = typical(k), lo = t * 0.72, hi = t * 1.28;
@@ -18600,15 +18606,47 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     if (k === 'torsoCm') S.lifter.torso = S.lifter.torsoCm != null ? S.lifter.torsoCm / t : 1;
   }
 
+  function scaleLeaves(keys, targetSum) {
+    const lims = keys.map((k) => segLim(k));
+    const minSum = lims.reduce((a, b) => a + b[0], 0);
+    const maxSum = lims.reduce((a, b) => a + b[1], 0);
+    let rem = clamp(targetSum, minSum, maxSum);
+    const vals = keys.map((k) => segVal(k));
+    const locked = new Array(keys.length).fill(false);
+    for (let pass = 0; pass < keys.length; pass++) {
+      let freeCur = 0;
+      for (let i = 0; i < keys.length; i++) if (!locked[i]) freeCur += vals[i];
+      if (freeCur <= 1e-6) break;
+      const ratio = rem / freeCur;
+      let hit = false;
+      for (let i = 0; i < keys.length; i++) {
+        if (locked[i]) continue;
+        const nv = vals[i] * ratio;
+        if (nv < lims[i][0]) { vals[i] = lims[i][0]; locked[i] = true; rem -= lims[i][0]; hit = true; }
+        else if (nv > lims[i][1]) { vals[i] = lims[i][1]; locked[i] = true; rem -= lims[i][1]; hit = true; }
+      }
+      if (!hit) {
+        for (let i = 0; i < keys.length; i++) if (!locked[i]) vals[i] *= ratio;
+        break;
+      }
+    }
+    for (let i = 0; i < keys.length; i++) setLeafCm(keys[i], vals[i]);
+  }
+
   function clampLeavesForHeight() {
     for (const lk of LEAF_KEYS) if (S.lifter[lk] != null) setLeafCm(lk, S.lifter[lk]);
   }
 
   function measureState(b) {
     b = b || L.makeBody(S.lifter);
+    const s = b.s, shHalfCm = 100 * b.GH[2], ankleCm = 100 * b.ankleH;
+    const armTyp = (L.SEGREF.upper + L.SEGREF.forearm + L.SEGREF.hand) * s;
+    const fsTyp = (L.SEGREF.femur + L.SEGREF.shank) * s;
     const out = {
       height:     { v: S.lifter.height, lo: 140, hi: 215, typ: null, custom: false },
       mass:       { v: S.lifter.mass,   lo: 40,  hi: 180, typ: null, custom: false },
+      span:       { v: L.wingspan(b),   lo: 2 * L.SPANK * (shHalfCm + 0.72 * armTyp), hi: 2 * L.SPANK * (shHalfCm + 1.28 * armTyp), typ: 200 * L.SPANK * 0.92 * s, custom: S.lifter.upper != null || S.lifter.forearm != null || S.lifter.hand != null || S.lifter.shoulderW != null },
+      legLength:  { v: L.legLength(b),  lo: ankleCm + 0.72 * fsTyp, hi: ankleCm + 1.28 * fsTyp, typ: ankleCm + fsTyp, custom: S.lifter.femur != null || S.lifter.shank != null },
     };
     for (const k of LEAF_KEYS) {
       const t = typical(k);
@@ -18644,6 +18682,18 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     } else if (k === 'mass') {
       S.lifter.mass = +clamp(canonicalVal, 40, 180).toFixed(1);
       if (S.refsAuto) S.refs = refsDefault(S.lifter.mass, S.refs);
+    } else if (k === 'span') {
+      const b = L.makeBody(S.lifter);
+      scaleLeaves(['upper', 'forearm', 'hand'], canonicalVal / (2 * L.SPANK) - 100 * b.GH[2]);
+    } else if (k === 'shoulderW' && grpMode.arms === 'span') {
+      // In Wingspan mode, Wingspan and Shoulder width are the two orthogonal inputs:
+      // widening shoulders holds total Wingspan constant (adjusting arm length accordingly).
+      const prevSpan = L.wingspan(L.makeBody(S.lifter));
+      setLeafCm('shoulderW', canonicalVal);
+      const bAfter = L.makeBody(S.lifter);
+      scaleLeaves(['upper', 'forearm', 'hand'], prevSpan / (2 * L.SPANK) - 100 * bAfter.GH[2]);
+    } else if (k === 'legLength') {
+      scaleLeaves(['femur', 'shank'], canonicalVal - 6.8 * (S.lifter.height / 175));
     } else if (LEAF_KEYS.indexOf(k) >= 0) {
       setLeafCm(k, canonicalVal);
     }
@@ -18686,6 +18736,10 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     if (ftEl) ftEl.textContent = 'Femur/Torso ' + (segVal('femur') / segVal('torsoCm')).toFixed(2);
     const derLeg = $('der-leg');
     if (derLeg) derLeg.textContent = fmtCm(L.legLength(b));
+    const derFem = $('der-femur');
+    if (derFem) derFem.textContent = fmtCm(segVal('femur'));
+    const derShank = $('der-shank');
+    if (derShank) derShank.textContent = fmtCm(segVal('shank'));
     if (skipKey === 'mass' && S.refsAuto) {
       for (const m of refMovs()) { const el = $('mx-' + m.id); if (el) el.value = fmtLoad(S.refs[m.id], m.id); }
     }
@@ -18712,20 +18766,38 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     let html = '<section class="bgrp"><div class="bgrph"><span class="bgt">Core</span><span class="bbadge" id="badge-core"></span></div><div class="bgrpc">' +
       rowHtml('height') + rowHtml('mass') + '</div></section>';
 
+    const armSpanMode = grpMode.arms === 'span';
     html += '<details class="bgrp" data-grp="arms"' + (grpOpen.arms ? ' open' : '') + '><summary class="bgrph"><span class="bgt"><span class="bgchev" aria-hidden="true"></span>Shoulders &amp; Arms</span><span class="bbadge" id="badge-ape"></span></summary><div class="bgrpc">' +
+      '<div class="bmodebar">' +
+      '<div class="seg bmode" role="group" aria-label="Arm input mode">' +
+      '<button type="button" data-gmode="arms" data-val="span" aria-pressed="' + armSpanMode + '">Wingspan</button>' +
+      '<button type="button" data-gmode="arms" data-val="seg" aria-pressed="' + (!armSpanMode) + '">Segments</button>' +
+      '</div>' +
       '<div class="bderived" aria-label="Derived reach totals">' +
-      '<span class="bder-item"><small>Wingspan</small><b id="der-span"></b></span>' +
+      (armSpanMode ? '' : '<span class="bder-item"><small>Wingspan</small><b id="der-span"></b></span>') +
       '<span class="bder-item"><small>Single arm</small><b id="der-arm"></b></span>' +
       '<span class="bder-item"><small>Elbow–tip</small><b id="der-et"></b></span>' +
-      '</div>' +
-      rowHtml('shoulderW') + rowHtml('upper') + rowHtml('forearm') + rowHtml('hand') +
+      '</div></div>' +
+      (armSpanMode
+        ? rowHtml('span') + rowHtml('shoulderW')
+        : rowHtml('shoulderW') + rowHtml('upper') + rowHtml('forearm') + rowHtml('hand')) +
       '</div></details>';
 
+    const legTotalMode = grpMode.legs === 'total';
     html += '<details class="bgrp" data-grp="legs"' + (grpOpen.legs ? ' open' : '') + '><summary class="bgrph"><span class="bgt"><span class="bgchev" aria-hidden="true"></span>Legs &amp; Torso</span><span class="bbadge" id="badge-ft"></span></summary><div class="bgrpc">' +
-      '<div class="bderived" aria-label="Derived lower-body totals">' +
-      '<span class="bder-item"><small>Full leg length</small><b id="der-leg"></b></span>' +
+      '<div class="bmodebar">' +
+      '<div class="seg bmode" role="group" aria-label="Leg input mode">' +
+      '<button type="button" data-gmode="legs" data-val="total" aria-pressed="' + legTotalMode + '">Full leg</button>' +
+      '<button type="button" data-gmode="legs" data-val="seg" aria-pressed="' + (!legTotalMode) + '">Segments</button>' +
       '</div>' +
-      rowHtml('femur') + rowHtml('shank') + rowHtml('torsoCm') +
+      '<div class="bderived" aria-label="Derived lower-body totals">' +
+      (legTotalMode
+        ? '<span class="bder-item"><small>Femur</small><b id="der-femur"></b></span><span class="bder-item"><small>Shin</small><b id="der-shank"></b></span>'
+        : '<span class="bder-item"><small>Full leg</small><b id="der-leg"></b></span>') +
+      '</div></div>' +
+      (legTotalMode
+        ? rowHtml('legLength') + rowHtml('torsoCm')
+        : rowHtml('femur') + rowHtml('shank') + rowHtml('torsoCm')) +
       '</div></details>';
 
     $('build').innerHTML = html;
@@ -18761,6 +18833,14 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     save();
     touchStrength();
   }
+  $('build').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-gmode]');
+    if (!b) return;
+    const g = b.dataset.gmode, v = b.dataset.val;
+    if (grpMode[g] === v) return;
+    grpMode[g] = v;
+    buildLifter();
+  });
   $('build').addEventListener('input', (e) => handleMeasureEvent(e, false));
   $('build').addEventListener('change', (e) => handleMeasureEvent(e, true));
   $('build').addEventListener('keydown', (e) => {
