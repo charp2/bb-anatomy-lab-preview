@@ -904,14 +904,24 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 .app.m .morph-hint{display:none}
 .app.m .morph-acts .mact.apply{padding:3px 7px;font-size:11.5px}
 
-/* ---- Independent Body Sliders: Mode Switch & Derived Composite Readouts ---- */
-.bmodebar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding:6px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--line2)}
-.bmode{flex:none}
-.bmode button{padding:3px 10px;min-height:26px;font-size:11.5px}
-.bderived{display:flex;flex-wrap:wrap;gap:5px}
-.bder-item{display:inline-flex;align-items:baseline;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(233,239,236,.04);border:1px solid var(--line2);font-size:11.5px;font-variant-numeric:tabular-nums}
-.bder-item small{color:var(--faint);font-size:10.5px;font-weight:500}
-.bder-item b{color:var(--chalk);font-weight:600}
+/* ---- Pin-and-Solve Tape-Measure Anthropometry UI ---- */
+.bnote{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
+.bnote b{color:var(--force);font-weight:600}
+.mctrl{display:inline-flex;align-items:center;gap:5px;flex:none}
+.munpin{width:24px;height:24px;border-radius:50%;border:1px solid rgba(143,227,240,.35);background:rgba(143,227,240,.08);color:var(--force);font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+.munpin:hover{background:rgba(143,227,240,.2);border-color:var(--force);color:var(--chalk)}
+.munpin[hidden]{display:none}
+.mctl.pinned .mname::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--force);margin-left:6px;vertical-align:middle}
+.mctl.pinned .mnum{border-color:rgba(143,227,240,.65);background:rgba(143,227,240,.06)}
+.mctl.pinned .mhint em{color:var(--force);font-weight:600}
+.mctl.solved .mhint em{color:rgba(233,239,236,.78);font-weight:500}
+.mctl.solved .mnum{border-color:rgba(233,239,236,.22)}
+.bseg-more{margin-top:6px;padding-top:6px;border-top:1px solid var(--line2)}
+.bseg-sum{display:flex;align-items:center;gap:6px;flex-wrap:wrap;list-style:none;cursor:pointer;padding:4px 0;font-size:12px;font-weight:600;color:var(--muted);user-select:none}
+.bseg-sum::-webkit-details-marker{display:none}
+.bseg-more[open]>.bseg-sum .bgchev{transform:rotate(45deg)}
+.bseg-sum small{margin-left:auto;font-weight:500;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.bseg-body{padding-top:4px}
 
 /* ---- Single-Muscle Tendons & Ligaments Explorer ---- */
 .conn-sec{margin-top:6px;padding-top:6px;border-top:1px solid var(--line2)}
@@ -2034,9 +2044,176 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     return mt > 1e-9 ? mx / mt : 0;
   }
 
+  // Bounded minimum-relative-deviation linear constraint solver for tape-measure anthropometry.
+  // Accepts any subset of composite & segment measurements (e.g. wingspan + singleArm + elbowToTip
+  // + legLength + femur), keeps the newest linearly independent pins exact, drops any older
+  // conflicting redundant pin, and solves all remaining segments closest to Winter's height prior.
+  function solveLinearSub(vars, x0, rowDefs, pins, order, zMin, zMax) {
+    const n = vars.length;
+    const cand = [];
+    const seen = new Set();
+    const pushKey = (k) => {
+      if (!rowDefs[k] || seen.has(k) || pins[k] == null || !Number.isFinite(pins[k])) return;
+      seen.add(k);
+      cand.push(k);
+    };
+    if (Array.isArray(order)) {
+      for (let i = order.length - 1; i >= 0; i--) pushKey(order[i]); // newest first
+    }
+    for (const k of Object.keys(pins)) pushKey(k);
+
+    // 1. Gram-Schmidt independence filter (newest pins take priority)
+    const kept = [];
+    const dropped = [];
+    const basis = [];
+    for (const k of cand) {
+      const def = rowDefs[k];
+      const c = new Float64Array(n);
+      let cNorm2 = 0;
+      for (let i = 0; i < n; i++) { c[i] = def.a[i] * x0[i]; cNorm2 += c[i] * c[i]; }
+      const r = Float64Array.from(c);
+      for (const q of basis) {
+        let dot = 0;
+        for (let i = 0; i < n; i++) dot += r[i] * q[i];
+        for (let i = 0; i < n; i++) r[i] -= dot * q[i];
+      }
+      let rNorm2 = 0;
+      for (let i = 0; i < n; i++) rNorm2 += r[i] * r[i];
+      if (cNorm2 > 1e-12 && Math.sqrt(rNorm2 / cNorm2) > 1e-4) {
+        const inv = 1 / Math.sqrt(rNorm2);
+        for (let i = 0; i < n; i++) r[i] *= inv;
+        basis.push(r);
+        kept.push(k);
+      } else {
+        dropped.push(k);
+      }
+    }
+
+    // 2. Active-set bounded minimum-norm solve: min 0.5*||z||^2 s.t. C*z = d, zMin <= z_i <= zMax
+    const z = new Float64Array(n);
+    const locked = new Uint8Array(n);
+    for (let iter = 0; iter <= n; iter++) {
+      const Q = [];
+      const R = [];
+      const rhs = [];
+      for (const k of kept) {
+        const def = rowDefs[k];
+        let baseSum = 0;
+        for (let i = 0; i < n; i++) baseSum += def.a[i] * x0[i] * (1 + (locked[i] ? z[i] : 0));
+        const d = def.b(pins[k]) - baseSum;
+        const c = new Float64Array(n);
+        let cNorm2 = 0;
+        for (let i = 0; i < n; i++) {
+          c[i] = locked[i] ? 0 : def.a[i] * x0[i];
+          cNorm2 += c[i] * c[i];
+        }
+        const r = Float64Array.from(c);
+        const rRow = new Float64Array(Q.length + 1);
+        for (let j = 0; j < Q.length; j++) {
+          let dot = 0;
+          for (let i = 0; i < n; i++) dot += r[i] * Q[j][i];
+          rRow[j] = dot;
+          for (let i = 0; i < n; i++) r[i] -= dot * Q[j][i];
+        }
+        let rNorm2 = 0;
+        for (let i = 0; i < n; i++) rNorm2 += r[i] * r[i];
+        if (cNorm2 > 1e-12 && Math.sqrt(rNorm2 / cNorm2) > 1e-4) {
+          const rn = Math.sqrt(rNorm2);
+          rRow[Q.length] = rn;
+          for (let i = 0; i < n; i++) r[i] /= rn;
+          Q.push(r);
+          R.push(rRow);
+          rhs.push(d);
+        }
+      }
+      const m = Q.length;
+      const y = new Float64Array(m);
+      for (let i = 0; i < m; i++) {
+        let s = rhs[i];
+        for (let j = 0; j < i; j++) s -= R[i][j] * y[j];
+        y[i] = s / R[i][i];
+      }
+      for (let i = 0; i < n; i++) {
+        if (locked[i]) continue;
+        let v = 0;
+        for (let j = 0; j < m; j++) v += Q[j][i] * y[j];
+        z[i] = v;
+      }
+      let worst = -1, worstOver = 0, clampTo = 0;
+      for (let i = 0; i < n; i++) {
+        if (locked[i]) continue;
+        if (z[i] < zMin && zMin - z[i] > worstOver) { worst = i; worstOver = zMin - z[i]; clampTo = zMin; }
+        else if (z[i] > zMax && z[i] - zMax > worstOver) { worst = i; worstOver = z[i] - zMax; clampTo = zMax; }
+      }
+      if (worst < 0) break;
+      z[worst] = clampTo;
+      locked[worst] = 1;
+    }
+
+    const out = {};
+    for (let i = 0; i < n; i++) {
+      const val = x0[i] * (1 + z[i]);
+      out[vars[i]] = Math.abs(val - x0[i]) < 0.05 ? null : +val.toFixed(2);
+    }
+    return { values: out, kept: kept.reverse(), dropped };
+  }
+
+  function solveProportions(heightCm, pins, pinOrder) {
+    pins = pins || {};
+    const s = (heightCm || 175) / 175;
+    const zMin = -0.32, zMax = 0.35; // [0.68x, 1.35x] generous anatomical envelope
+    const kSpan = 2 * SPANK;
+    const armVars = ['shoulderW', 'upper', 'forearm', 'hand'];
+    const armX0 = armVars.map((k) => SEGREF[k] * s);
+    const armRows = {
+      span:       { a: [kSpan * 0.425, kSpan, kSpan, kSpan], b: (v) => v },
+      singleArm:  { a: [0, 1, 1, 1],                         b: (v) => v },
+      elbowToTip: { a: [0, 0, 1, 1],                         b: (v) => v },
+      shoulderW:  { a: [1, 0, 0, 0],                         b: (v) => v },
+      upper:      { a: [0, 1, 0, 0],                         b: (v) => v },
+      forearm:    { a: [0, 0, 1, 0],                         b: (v) => v },
+      hand:       { a: [0, 0, 0, 1],                         b: (v) => v },
+    };
+    const armSol = solveLinearSub(armVars, armX0, armRows, pins, pinOrder, zMin, zMax);
+
+    const ankleCm = 6.8 * s;
+    const legVars = ['femur', 'shank'];
+    const legX0 = legVars.map((k) => SEGREF[k] * s);
+    const legRows = {
+      legLength: { a: [1, 1], b: (v) => v - ankleCm },
+      femur:     { a: [1, 0], b: (v) => v },
+      shank:     { a: [0, 1], b: (v) => v },
+    };
+    const legSol = solveLinearSub(legVars, legX0, legRows, pins, pinOrder, zMin, zMax);
+
+    const t0 = SEGREF.torsoCm * s;
+    let torsoVal = null;
+    const keptSet = new Set([...armSol.kept, ...legSol.kept]);
+    if (pins.torsoCm != null && Number.isFinite(pins.torsoCm)) {
+      const tc = clamp(pins.torsoCm, t0 * (1 + zMin), t0 * (1 + zMax));
+      torsoVal = Math.abs(tc - t0) < 0.05 ? null : +tc.toFixed(2);
+      keptSet.add('torsoCm');
+    }
+
+    const activePins = {};
+    const activeOrder = [];
+    const seen = new Set();
+    if (Array.isArray(pinOrder)) {
+      for (const k of pinOrder) if (keptSet.has(k) && !seen.has(k)) { seen.add(k); activeOrder.push(k); activePins[k] = pins[k]; }
+    }
+    for (const k of keptSet) if (!seen.has(k)) { seen.add(k); activeOrder.push(k); activePins[k] = pins[k]; }
+
+    return {
+      leaves: Object.assign({}, armSol.values, legSol.values, { torsoCm: torsoVal }),
+      activePins,
+      activeOrder,
+      dropped: armSol.dropped.concat(legSol.dropped),
+    };
+  }
+
   const BODY = {
     G, MASS, TREE, PLATE_R, BAR_R, BENCH_H, SEGREF, SPANK, ATT, BEND, FACE, BACK, CHEST,
-    makeBody, wingspan, singleArm, elbowToTip, legLength, segScale, sideOf, lm, trunk, girdle, ghWorld, wristOf,
+    makeBody, wingspan, singleArm, elbowToTip, legLength, solveProportions, segScale, sideOf, lm, trunk, girdle, ghWorld, wristOf,
     limbFrames, solveBenchElbow, stackElbow: solveBenchElbow, solveRackArm, chestX, profileX, bodyBarMinX, mlRatio,
     neutralPose, massPoints, comX,
   };
@@ -2045,7 +2222,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   // Backward-compat top-level exports on LAB
   Object.assign(LAB, {
     G, MASS, PLATE_R, BAR_R, BENCH_H, SEGREF, SPANK, ATT, BEND, FACE, BACK,
-    makeBody, wingspan, singleArm, elbowToTip, legLength, segScale, lm, trunk, girdle, ghWorld, wristOf,
+    makeBody, wingspan, singleArm, elbowToTip, legLength, solveProportions, segScale, lm, trunk, girdle, ghWorld, wristOf,
     limbFrames, solveBenchElbow, solveRackArm, chestX, profileX, bodyBarMinX, mlRatio,
     neutralPose, massPoints, comX,
   });
@@ -16714,6 +16891,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         } else {
           S.lifter.torso = 1;
         }
+        if (o.pins && typeof o.pins === 'object') S.lifter.pins = Object.assign({}, o.pins);
+        if (Array.isArray(o.pinOrder)) S.lifter.pinOrder = o.pinOrder.slice();
       }
       S.intro = !!sv.intro || !sv.refsAuto;
       if (sv.refs && !sv.refsAuto) { S.refs = Object.assign(refsDefault(S.lifter.mass), sv.refs); S.refsAuto = false; }
@@ -16722,7 +16901,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   function applyProfileToState(prof) {
     if (!prof) return;
     const o = prof.lifter || {};
-    S.lifter = { height: o.height || 175, mass: o.mass || 80, femur: o.femur || null, shank: o.shank || null, upper: o.upper || null, forearm: o.forearm || null, hand: o.hand || null, torsoCm: o.torsoCm || null, shoulderW: o.shoulderW || null, torso: o.torso || 1 };
+    S.lifter = { height: o.height || 175, mass: o.mass || 80, femur: o.femur || null, shank: o.shank || null, upper: o.upper || null, forearm: o.forearm || null, hand: o.hand || null, torsoCm: o.torsoCm || null, shoulderW: o.shoulderW || null, torso: o.torso || 1, pins: o.pins && typeof o.pins === 'object' ? Object.assign({}, o.pins) : null, pinOrder: Array.isArray(o.pinOrder) ? o.pinOrder.slice() : null };
     if (prof.refs && !prof.refsAuto) { S.refs = Object.assign(refsDefault(S.lifter.mass), prof.refs); S.refsAuto = false; }
     else { S.refs = refsDefault(S.lifter.mass); S.refsAuto = true; }
   }
@@ -18585,72 +18764,82 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   const MEASURE_META = {
     height:     { label: 'Height',             hint: 'standing height',              kind: 'height', stepCm: 1,   stepIn: 0.5, decCm: 0, decIn: 1 },
     mass:       { label: 'Body mass',          hint: 'bodyweight',                   kind: 'mass',   stepKg: 1,   stepLb: 1,   decKg: 0, decLb: 0 },
-    span:       { label: 'Wingspan',           hint: 'fingertip to fingertip',       kind: 'len',    stepCm: 1,   stepIn: 0.5, decCm: 1, decIn: 1 },
-    shoulderW:  { label: 'Shoulder width',     hint: 'acromion to acromion',         kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    upper:      { label: 'Upper arm',          hint: 'shoulder joint to elbow',      kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    forearm:    { label: 'Forearm',            hint: 'elbow to wrist',               kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    hand:       { label: 'Hand',               hint: 'wrist to middle fingertip',    kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    legLength:  { label: 'Full leg length',    hint: 'hip (trochanter) to floor',    kind: 'len',    stepCm: 0.5, stepIn: 0.5, decCm: 1, decIn: 1 },
-    femur:      { label: 'Femur (thigh)',      hint: 'hip joint to knee',            kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    shank:      { label: 'Lower leg (shin)',   hint: 'knee to ankle',                kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
-    torsoCm:    { label: 'Torso',              hint: 'hip to shoulder',              kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1 },
+    span:       { label: 'Wingspan',           hint: 'fingertip to fingertip',       kind: 'len',    stepCm: 1,   stepIn: 0.5, decCm: 1, decIn: 1, sub: 'arms' },
+    singleArm:  { label: 'Single arm',         hint: 'shoulder to fingertip',        kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    elbowToTip: { label: 'Elbow to tip',       hint: 'elbow to middle tip',          kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    shoulderW:  { label: 'Shoulder width',     hint: 'acromion to acromion',         kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    upper:      { label: 'Upper arm',          hint: 'shoulder joint to elbow',      kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    forearm:    { label: 'Forearm',            hint: 'elbow to wrist',               kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    hand:       { label: 'Hand',               hint: 'wrist to middle fingertip',    kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'arms' },
+    legLength:  { label: 'Leg length',         hint: 'hip (trochanter) to floor',    kind: 'len',    stepCm: 0.5, stepIn: 0.5, decCm: 1, decIn: 1, sub: 'legs' },
+    femur:      { label: 'Femur (thigh)',      hint: 'hip joint to knee',            kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'legs' },
+    shank:      { label: 'Lower leg (shin)',   hint: 'knee to ankle',                kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'legs' },
+    torsoCm:    { label: 'Torso',              hint: 'hip to shoulder',              kind: 'len',    stepCm: 0.5, stepIn: 0.2, decCm: 1, decIn: 1, sub: 'torso' },
   };
   const ALL_MEASURE_KEYS = Object.keys(MEASURE_META);
-  const grpOpen = { arms: true, legs: true };
-  const grpMode = { arms: 'span', legs: 'seg' }; // arms: 'span' | 'seg', legs: 'total' | 'seg'
+  const ARM_SEG_KEYS = ['shoulderW', 'upper', 'forearm', 'hand'];
+  const grpOpen = { arms: true, legs: true, armSegs: false };
 
-  function setLeafCm(k, cmVal) {
-    const t = typical(k), lo = t * 0.72, hi = t * 1.28;
-    const v = +clamp(cmVal, lo, hi).toFixed(1);
-    S.lifter[k] = Math.abs(v - t) < 0.15 ? null : v;
-    if (k === 'torsoCm') S.lifter.torso = S.lifter.torsoCm != null ? S.lifter.torsoCm / t : 1;
-  }
-
-  function scaleLeaves(keys, targetSum) {
-    const lims = keys.map((k) => segLim(k));
-    const minSum = lims.reduce((a, b) => a + b[0], 0);
-    const maxSum = lims.reduce((a, b) => a + b[1], 0);
-    let rem = clamp(targetSum, minSum, maxSum);
-    const vals = keys.map((k) => segVal(k));
-    const locked = new Array(keys.length).fill(false);
-    for (let pass = 0; pass < keys.length; pass++) {
-      let freeCur = 0;
-      for (let i = 0; i < keys.length; i++) if (!locked[i]) freeCur += vals[i];
-      if (freeCur <= 1e-6) break;
-      const ratio = rem / freeCur;
-      let hit = false;
-      for (let i = 0; i < keys.length; i++) {
-        if (locked[i]) continue;
-        const nv = vals[i] * ratio;
-        if (nv < lims[i][0]) { vals[i] = lims[i][0]; locked[i] = true; rem -= lims[i][0]; hit = true; }
-        else if (nv > lims[i][1]) { vals[i] = lims[i][1]; locked[i] = true; rem -= lims[i][1]; hit = true; }
-      }
-      if (!hit) {
-        for (let i = 0; i < keys.length; i++) if (!locked[i]) vals[i] *= ratio;
-        break;
+  function ensurePins(lf) {
+    lf = lf || S.lifter;
+    if (!lf.pins || typeof lf.pins !== 'object') {
+      lf.pins = {};
+      lf.pinOrder = [];
+      for (const k of LEAF_KEYS) {
+        if (lf[k] != null && Number.isFinite(lf[k])) {
+          lf.pins[k] = lf[k];
+          lf.pinOrder.push(k);
+        }
       }
     }
-    for (let i = 0; i < keys.length; i++) setLeafCm(keys[i], vals[i]);
+    if (!Array.isArray(lf.pinOrder)) lf.pinOrder = Object.keys(lf.pins);
+    return lf;
+  }
+
+  function resolvePins() {
+    ensurePins(S.lifter);
+    const sol = L.solveProportions(S.lifter.height, S.lifter.pins, S.lifter.pinOrder);
+    for (const k of LEAF_KEYS) S.lifter[k] = sol.leaves[k];
+    const tRef = typical('torsoCm');
+    S.lifter.torso = S.lifter.torsoCm != null ? S.lifter.torsoCm / tRef : 1;
+    S.lifter.pins = sol.activePins;
+    S.lifter.pinOrder = sol.activeOrder;
+    return sol;
   }
 
   function clampLeavesForHeight() {
-    for (const lk of LEAF_KEYS) if (S.lifter[lk] != null) setLeafCm(lk, S.lifter[lk]);
+    resolvePins();
+  }
+
+  function hasSubPin(sub) {
+    const pins = (S.lifter && S.lifter.pins) || {};
+    for (const k of Object.keys(pins)) if (MEASURE_META[k] && MEASURE_META[k].sub === sub) return true;
+    return false;
   }
 
   function measureState(b) {
+    ensurePins(S.lifter);
     b = b || L.makeBody(S.lifter);
-    const s = b.s, shHalfCm = 100 * b.GH[2], ankleCm = 100 * b.ankleH;
+    const s = b.s, ankleCm = 100 * b.ankleH;
+    const shTyp = 100 * 0.17 * s;
     const armTyp = (L.SEGREF.upper + L.SEGREF.forearm + L.SEGREF.hand) * s;
+    const etTyp = (L.SEGREF.forearm + L.SEGREF.hand) * s;
     const fsTyp = (L.SEGREF.femur + L.SEGREF.shank) * s;
+    const pins = S.lifter.pins || {};
+    const armPin = hasSubPin('arms'), legPin = hasSubPin('legs');
     const out = {
-      height:     { v: S.lifter.height, lo: 140, hi: 215, typ: null, custom: false },
-      mass:       { v: S.lifter.mass,   lo: 40,  hi: 180, typ: null, custom: false },
-      span:       { v: L.wingspan(b),   lo: 2 * L.SPANK * (shHalfCm + 0.72 * armTyp), hi: 2 * L.SPANK * (shHalfCm + 1.28 * armTyp), typ: 200 * L.SPANK * 0.92 * s, custom: S.lifter.upper != null || S.lifter.forearm != null || S.lifter.hand != null || S.lifter.shoulderW != null },
-      legLength:  { v: L.legLength(b),  lo: ankleCm + 0.72 * fsTyp, hi: ankleCm + 1.28 * fsTyp, typ: ankleCm + fsTyp, custom: S.lifter.femur != null || S.lifter.shank != null },
+      height:     { v: S.lifter.height, lo: 140, hi: 215, typ: null, pinned: false, solved: false },
+      mass:       { v: S.lifter.mass,   lo: 40,  hi: 180, typ: null, pinned: false, solved: false },
+      span:       { v: L.wingspan(b),   lo: 2 * L.SPANK * (0.68 * (shTyp + armTyp)), hi: 2 * L.SPANK * (1.35 * (shTyp + armTyp)), typ: 2 * L.SPANK * (shTyp + armTyp), pinned: pins.span != null, solved: armPin && pins.span == null },
+      singleArm:  { v: L.singleArm(b),  lo: 0.68 * armTyp, hi: 1.35 * armTyp, typ: armTyp, pinned: pins.singleArm != null, solved: armPin && pins.singleArm == null },
+      elbowToTip: { v: L.elbowToTip(b), lo: 0.68 * etTyp,  hi: 1.35 * etTyp,  typ: etTyp,  pinned: pins.elbowToTip != null, solved: armPin && pins.elbowToTip == null },
+      legLength:  { v: L.legLength(b),  lo: ankleCm + 0.68 * fsTyp, hi: ankleCm + 1.35 * fsTyp, typ: ankleCm + fsTyp, pinned: pins.legLength != null, solved: legPin && pins.legLength == null },
     };
     for (const k of LEAF_KEYS) {
-      const t = typical(k);
-      out[k] = { v: segVal(k), lo: t * 0.72, hi: t * 1.28, typ: t, custom: S.lifter[k] != null };
+      const t = typical(k), sub = MEASURE_META[k].sub;
+      const isP = pins[k] != null;
+      const isS = !isP && ((sub === 'arms' && armPin) || (sub === 'legs' && legPin));
+      out[k] = { v: segVal(k), lo: t * 0.68, hi: t * 1.35, typ: t, pinned: isP, solved: isS };
     }
     return out;
   }
@@ -18670,33 +18859,40 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   function relTag(st) {
     if (st.typ == null) return '';
     const p = Math.round((st.v / st.typ - 1) * 100);
-    if (p === 0) return 'typical';
-    return (p > 0 ? '+' : '−') + Math.abs(p) + '%';
+    const pctStr = p === 0 ? 'typical' : (p > 0 ? '+' : '−') + Math.abs(p) + '%';
+    if (st.pinned) return 'measured' + (p === 0 ? '' : ' · ' + pctStr);
+    if (st.solved) return 'solved · ' + pctStr;
+    return pctStr;
   }
 
   function applyMeasure(k, canonicalVal) {
     if (!Number.isFinite(canonicalVal)) return;
+    ensurePins(S.lifter);
     if (k === 'height') {
       S.lifter.height = +clamp(canonicalVal, 140, 215).toFixed(1);
-      clampLeavesForHeight();
+      resolvePins();
     } else if (k === 'mass') {
       S.lifter.mass = +clamp(canonicalVal, 40, 180).toFixed(1);
       if (S.refsAuto) S.refs = refsDefault(S.lifter.mass, S.refs);
-    } else if (k === 'span') {
-      const b = L.makeBody(S.lifter);
-      scaleLeaves(['upper', 'forearm', 'hand'], canonicalVal / (2 * L.SPANK) - 100 * b.GH[2]);
-    } else if (k === 'shoulderW' && grpMode.arms === 'span') {
-      // In Wingspan mode, Wingspan and Shoulder width are the two orthogonal inputs:
-      // widening shoulders holds total Wingspan constant (adjusting arm length accordingly).
-      const prevSpan = L.wingspan(L.makeBody(S.lifter));
-      setLeafCm('shoulderW', canonicalVal);
-      const bAfter = L.makeBody(S.lifter);
-      scaleLeaves(['upper', 'forearm', 'hand'], prevSpan / (2 * L.SPANK) - 100 * bAfter.GH[2]);
-    } else if (k === 'legLength') {
-      scaleLeaves(['femur', 'shank'], canonicalVal - 6.8 * (S.lifter.height / 175));
-    } else if (LEAF_KEYS.indexOf(k) >= 0) {
-      setLeafCm(k, canonicalVal);
+    } else if (MEASURE_META[k] && MEASURE_META[k].sub) {
+      const st = measureState()[k];
+      const clamped = +clamp(canonicalVal, st.lo, st.hi).toFixed(1);
+      S.lifter.pins[k] = clamped;
+      S.lifter.pinOrder = S.lifter.pinOrder.filter((x) => x !== k);
+      S.lifter.pinOrder.push(k);
+      resolvePins();
     }
+  }
+
+  function unpinMeasure(k) {
+    ensurePins(S.lifter);
+    if (S.lifter.pins[k] == null) return;
+    delete S.lifter.pins[k];
+    S.lifter.pinOrder = S.lifter.pinOrder.filter((x) => x !== k);
+    resolvePins();
+    syncLifterUI(null, null);
+    save();
+    touchStrength();
   }
 
   function syncLifterUI(skipKind, skipKey) {
@@ -18704,7 +18900,13 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     for (const k of ALL_MEASURE_KEYS) {
       const st = stMap[k], sp = dispSpec(k, st);
       const row = document.querySelector('#build .mctl[data-k="' + k + '"]');
-      if (row) row.classList.toggle('custom', !!st.custom && relTag(st) !== 'typical');
+      if (row) {
+        row.classList.toggle('pinned', !!st.pinned);
+        row.classList.toggle('solved', !st.pinned && !!st.solved);
+        row.classList.toggle('custom', !!st.pinned || (!!st.solved && Math.round((st.v / st.typ - 1) * 100) !== 0));
+      }
+      const unp = $('bu-' + k);
+      if (unp) unp.hidden = !st.pinned;
       const rEl = $('bd-' + k);
       if (rEl) {
         rEl.min = sp.min.toFixed(2); rEl.max = sp.max.toFixed(2); rEl.step = sp.step;
@@ -18718,7 +18920,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       if (relEl) relEl.textContent = relTag(st);
     }
     const lu = lenUnit();
-    const fmtCm = (cm) => cmDisp(cm).toFixed(1) + ' ' + lu;
+    const fmt1 = (cm) => cmDisp(cm).toFixed(1);
     const bmiEl = $('badge-core');
     if (bmiEl) bmiEl.textContent = 'BMI ' + (b.mass / (b.H * b.H)).toFixed(1);
     const spCm = L.wingspan(b), diff = spCm - S.lifter.height, ratio = spCm / S.lifter.height;
@@ -18726,20 +18928,12 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     if (apeEl) {
       apeEl.textContent = 'Ape ' + (diff >= 0 ? '+' : '−') + cmDisp(Math.abs(diff)).toFixed(1) + ' ' + lu + ' (' + ratio.toFixed(2) + '×)';
     }
-    const derSpan = $('der-span');
-    if (derSpan) derSpan.textContent = fmtCm(spCm);
-    const derArm = $('der-arm');
-    if (derArm) derArm.textContent = fmtCm(L.singleArm(b));
-    const derEt = $('der-et');
-    if (derEt) derEt.textContent = fmtCm(L.elbowToTip(b));
+    const armSum = $('armSegSum');
+    if (armSum) {
+      armSum.textContent = 'Shoulders ' + fmt1(segVal('shoulderW')) + ' · Upper ' + fmt1(segVal('upper')) + ' · Forearm ' + fmt1(segVal('forearm')) + ' · Hand ' + fmt1(segVal('hand')) + ' ' + lu;
+    }
     const ftEl = $('badge-ft');
     if (ftEl) ftEl.textContent = 'Femur/Torso ' + (segVal('femur') / segVal('torsoCm')).toFixed(2);
-    const derLeg = $('der-leg');
-    if (derLeg) derLeg.textContent = fmtCm(L.legLength(b));
-    const derFem = $('der-femur');
-    if (derFem) derFem.textContent = fmtCm(segVal('femur'));
-    const derShank = $('der-shank');
-    if (derShank) derShank.textContent = fmtCm(segVal('shank'));
     if (skipKey === 'mass' && S.refsAuto) {
       for (const m of refMovs()) { const el = $('mx-' + m.id); if (el) el.value = fmtLoad(S.refs[m.id], m.id); }
     }
@@ -18747,57 +18941,43 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   }
 
   function buildLifter() {
+    ensurePins(S.lifter);
     const b = L.makeBody(S.lifter), stMap = measureState(b);
     const rowHtml = (k) => {
       const m = MEASURE_META[k], st = stMap[k], sp = dispSpec(k, st), rt = relTag(st);
-      const isCust = !!st.custom && rt !== 'typical';
+      const isPin = !!st.pinned, isSol = !isPin && !!st.solved;
+      const isCust = isPin || (isSol && Math.round((st.v / st.typ - 1) * 100) !== 0);
+      const cls = 'mctl' + (isPin ? ' pinned' : isSol ? ' solved' : '') + (isCust ? ' custom' : '');
       const hintLine = rt ? esc(m.hint) + ' · <em id="br-' + k + '">' + rt + '</em>' : esc(m.hint);
-      return '<div class="mctl' + (isCust ? ' custom' : '') + '" data-k="' + k + '">' +
+      const unpinBtn = m.sub ? '<button type="button" class="munpin" id="bu-' + k + '" data-unpin="' + k + '" title="Reset ' + esc(m.label) + ' to auto-solved" aria-label="Unpin ' + esc(m.label) + '"' + (isPin ? '' : ' hidden') + '>×</button>' : '';
+      return '<div class="' + cls + '" data-k="' + k + '">' +
         '<div class="mtop"><label for="bn-' + k + '"><span class="mname">' + esc(m.label) + '</span><small class="mhint">' + hintLine + '</small></label>' +
-        '<div class="mnum"><input type="number" inputmode="decimal" id="bn-' + k + '" data-k="' + k + '" data-kind="num" step="any" value="' + sp.val.toFixed(sp.dec) + '" aria-label="' + esc(m.label) + ' in ' + sp.u + '"><span class="mu">' + sp.u + '</span></div></div>' +
+        '<div class="mctrl">' + unpinBtn + '<div class="mnum"><input type="number" inputmode="decimal" id="bn-' + k + '" data-k="' + k + '" data-kind="num" step="any" value="' + sp.val.toFixed(sp.dec) + '" aria-label="' + esc(m.label) + ' in ' + sp.u + '"><span class="mu">' + sp.u + '</span></div></div></div>' +
         '<input type="range" id="bd-' + k + '" data-k="' + k + '" data-kind="range" min="' + sp.min.toFixed(2) + '" max="' + sp.max.toFixed(2) + '" step="' + sp.step + '" value="' + sp.val.toFixed(sp.dec) + '" aria-label="' + esc(m.label) + ' slider">' +
         '</div>';
     };
     const prevArms = document.querySelector('#build details[data-grp="arms"]');
     const prevLegs = document.querySelector('#build details[data-grp="legs"]');
+    const prevArmSegs = document.querySelector('#build details[data-grp="armSegs"]');
     if (prevArms) grpOpen.arms = prevArms.open;
     if (prevLegs) grpOpen.legs = prevLegs.open;
+    if (prevArmSegs) grpOpen.armSegs = prevArmSegs.open;
+    else if (ARM_SEG_KEYS.some((k) => S.lifter.pins && S.lifter.pins[k] != null)) grpOpen.armSegs = true;
 
-    let html = '<section class="bgrp"><div class="bgrph"><span class="bgt">Core</span><span class="bbadge" id="badge-core"></span></div><div class="bgrpc">' +
+    let html = '<p class="bnote">Enter whichever tape measurements you have — measured values stay <b>pinned</b> while remaining segments solve automatically.</p>';
+
+    html += '<section class="bgrp"><div class="bgrph"><span class="bgt">Core</span><span class="bbadge" id="badge-core"></span></div><div class="bgrpc">' +
       rowHtml('height') + rowHtml('mass') + '</div></section>';
 
-    const armSpanMode = grpMode.arms === 'span';
-    html += '<details class="bgrp" data-grp="arms"' + (grpOpen.arms ? ' open' : '') + '><summary class="bgrph"><span class="bgt"><span class="bgchev" aria-hidden="true"></span>Shoulders &amp; Arms</span><span class="bbadge" id="badge-ape"></span></summary><div class="bgrpc">' +
-      '<div class="bmodebar">' +
-      '<div class="seg bmode" role="group" aria-label="Arm input mode">' +
-      '<button type="button" data-gmode="arms" data-val="span" aria-pressed="' + armSpanMode + '">Wingspan</button>' +
-      '<button type="button" data-gmode="arms" data-val="seg" aria-pressed="' + (!armSpanMode) + '">Segments</button>' +
-      '</div>' +
-      '<div class="bderived" aria-label="Derived reach totals">' +
-      (armSpanMode ? '' : '<span class="bder-item"><small>Wingspan</small><b id="der-span"></b></span>') +
-      '<span class="bder-item"><small>Single arm</small><b id="der-arm"></b></span>' +
-      '<span class="bder-item"><small>Elbow–tip</small><b id="der-et"></b></span>' +
-      '</div></div>' +
-      (armSpanMode
-        ? rowHtml('span') + rowHtml('shoulderW')
-        : rowHtml('shoulderW') + rowHtml('upper') + rowHtml('forearm') + rowHtml('hand')) +
+    html += '<details class="bgrp" data-grp="arms"' + (grpOpen.arms ? ' open' : '') + '><summary class="bgrph"><span class="bgt"><span class="bgchev" aria-hidden="true"></span>Arms &amp; Reach</span><span class="bbadge" id="badge-ape"></span></summary><div class="bgrpc">' +
+      rowHtml('span') + rowHtml('singleArm') + rowHtml('elbowToTip') +
+      '<details class="bseg-more" data-grp="armSegs"' + (grpOpen.armSegs ? ' open' : '') + '><summary class="bseg-sum"><span class="bgchev" aria-hidden="true"></span><span>Individual segments</span><small id="armSegSum"></small></summary><div class="bseg-body">' +
+      rowHtml('shoulderW') + rowHtml('upper') + rowHtml('forearm') + rowHtml('hand') +
+      '</div></details>' +
       '</div></details>';
 
-    const legTotalMode = grpMode.legs === 'total';
     html += '<details class="bgrp" data-grp="legs"' + (grpOpen.legs ? ' open' : '') + '><summary class="bgrph"><span class="bgt"><span class="bgchev" aria-hidden="true"></span>Legs &amp; Torso</span><span class="bbadge" id="badge-ft"></span></summary><div class="bgrpc">' +
-      '<div class="bmodebar">' +
-      '<div class="seg bmode" role="group" aria-label="Leg input mode">' +
-      '<button type="button" data-gmode="legs" data-val="total" aria-pressed="' + legTotalMode + '">Full leg</button>' +
-      '<button type="button" data-gmode="legs" data-val="seg" aria-pressed="' + (!legTotalMode) + '">Segments</button>' +
-      '</div>' +
-      '<div class="bderived" aria-label="Derived lower-body totals">' +
-      (legTotalMode
-        ? '<span class="bder-item"><small>Femur</small><b id="der-femur"></b></span><span class="bder-item"><small>Shin</small><b id="der-shank"></b></span>'
-        : '<span class="bder-item"><small>Full leg</small><b id="der-leg"></b></span>') +
-      '</div></div>' +
-      (legTotalMode
-        ? rowHtml('legLength') + rowHtml('torsoCm')
-        : rowHtml('femur') + rowHtml('shank') + rowHtml('torsoCm')) +
+      rowHtml('legLength') + rowHtml('femur') + rowHtml('shank') + rowHtml('torsoCm') +
       '</div></details>';
 
     $('build').innerHTML = html;
@@ -18824,7 +19004,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const m = MEASURE_META[k];
     const canon = m.kind === 'mass' ? dispKg(raw) : dispCm(raw);
     if (kind === 'num' && !commit) {
-      // Avoid jarring live clamps while the user is mid-keystroke (e.g. typing "4" on the way to "48")
+      // Avoid jarring live clamps while the user is mid-keystroke (e.g. typing "1" on the way to "180")
       const st = measureState()[k];
       if (canon < st.lo * 0.9 || canon > st.hi * 1.1) return;
     }
@@ -18834,12 +19014,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     touchStrength();
   }
   $('build').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-gmode]');
-    if (!b) return;
-    const g = b.dataset.gmode, v = b.dataset.val;
-    if (grpMode[g] === v) return;
-    grpMode[g] = v;
-    buildLifter();
+    const u = e.target.closest('button[data-unpin]');
+    if (u) { unpinMeasure(u.dataset.unpin); return; }
   });
   $('build').addEventListener('input', (e) => handleMeasureEvent(e, false));
   $('build').addEventListener('change', (e) => handleMeasureEvent(e, true));
@@ -18856,12 +19032,12 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     S.refsAuto = false; save(); buildLifter(); touchStrength();
   });
   $('resetLifter').addEventListener('click', () => {
-    S.lifter = { height: 175, mass: 80, femur: null, shank: null, upper: null, forearm: null, hand: null, torsoCm: null, shoulderW: null, torso: 1 };
+    S.lifter = { height: 175, mass: 80, femur: null, shank: null, upper: null, forearm: null, hand: null, torsoCm: null, shoulderW: null, torso: 1, pins: {}, pinOrder: [] };
     S.refsAuto = true; S.refs = refsDefault(80); save(); buildLifter(); touchStrength();
   });
   $('resetSeg').addEventListener('click', () => {
     for (const k of LEAF_KEYS) S.lifter[k] = null;
-    S.lifter.torso = 1; save(); buildLifter(); touchStrength();
+    S.lifter.torso = 1; S.lifter.pins = {}; S.lifter.pinOrder = []; save(); buildLifter(); touchStrength();
   });
 
   // ---------------- method ----------------
@@ -20655,7 +20831,10 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     morph.base = null;
     renderMorphUI();
     if (keepBuild && keptLifter) {
+      delete keptLifter.pins;
+      delete keptLifter.pinOrder;
       S.lifter = keptLifter;
+      ensurePins(S.lifter);
       save();
       reconfigure();
       buildLifter();
