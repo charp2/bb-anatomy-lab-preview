@@ -19148,6 +19148,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     rep = cmpRep.a;
     buildVerdict(); buildScore(); buildFly(); if (S.tab === 'joints') buildCJoints();
     buildStory();
+    cfgDirty = false;
     markDirty();
   }
   const pctTxt = (r) => Math.round(Math.abs(r) * 100) + '%';
@@ -20239,7 +20240,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     $('forces').setAttribute('aria-pressed', S.forces);
     updatePlay(); buildLifts(); buildVariants(); buildTune(); buildNotes(); buildLifter();
     body = L.makeBody(S.lifter); caps = L.calibrate(body, S.refs, calOpts()); rest = L.restLengths(body);
-    estCache.clear(); cmpCache = null;
+    estCache.clear(); cmpCache = null; cfgDirty = false;
     updateYou();
     setMode(S.mode);
     if (d.tab) setTab(d.tab);
@@ -20978,6 +20979,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     $('forces').setAttribute('aria-pressed', S.forces);
     updatePlay(); buildVariants(); buildTune(); buildNotes(); buildRoster(); buildLifter(); paintScrub();
     body = L.makeBody(S.lifter); caps = L.calibrate(body, S.refs, calOpts()); rest = L.restLengths(body);
+    cfgDirty = false;
     updateYou();
     setMode(S.mode);
     if (decoded) {
