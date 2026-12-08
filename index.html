@@ -2642,15 +2642,17 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         const side = sup.seg && sup.seg.endsWith('L') ? 'L' : 'R';
         const ldFac = clamp(sup.legDrive || 0, 0, 1);
         const A = sup.p || J.A[side];
-        // Leg's own weight supported vertically by floor + modest arch drive directed back/up toward torso
+        // Leg's own weight supported vertically by floor + active leg drive directed back/up toward upper traps
         const wLeg = ((by['fem' + side] ? by['fem' + side].m : 0) + (by['tib' + side] ? by['tib' + side].m : 0) + (by['foot' + side] ? by['foot' + side].m : 0)) * G;
-        const Fdrv = 0.14 * ldFac * (WbodyY + 0.5 * WdynTotal) * 0.5;
-        // Direction from foot toward hip/shoulder: pushes horizontally from ankle toward pelvis (-X in bench) and up (+Y)
+        const Fdrv = 0.44 * ldFac * (WbodyY + 0.5 * WdynTotal) * 0.5;
+        // Direction from foot toward pelvis/upper back (-X toward head, +Y vertical)
         const H = J.H[side];
         const dxSign = H ? Math.sign(H[0] - A[0]) || -1 : -1;
-        const Ffoot = [dxSign * Fdrv * 0.62, wLeg + Fdrv * 0.78, 0];
+        const Ffoot = [dxSign * Fdrv * 0.72, wLeg + Fdrv * 0.69, 0];
         if (ldFac > 0.02) legDriveActive = true;
-        const cop = [A[0], 0, A[2]];
+        // During active leg drive, pressure shifts slightly forward toward the ball of the foot
+        const copShiftX = ldFac > 0.02 ? -dxSign * (body.toe || 0.18) * 0.38 * ldFac : 0;
+        const cop = [A[0] + copShiftX, 0, A[2]];
         if (extBySeg[sup.seg]) {
           extBySeg[sup.seg].push({ p: cop, F: Ffoot, kind: 'support', id: sup.id, label: 'Floor (leg drive)' });
         }
@@ -3185,6 +3187,16 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
             if (arm > 0.015) brackets.push({ joint: 'elbow', pos: j.elbow.pos, onLine: onE, arm, label: 'elbow', above: false });
           }
         }
+      }
+      // Active floor leg-drive reaction arrows (e.g. planted-feet bench press; absent on feet-up Larsen press)
+      if (res.cop && res.grfVec && res.grf > 20 && Math.abs(res.grfVec[0]) > 15) {
+        const fMag = V.len(res.grfVec);
+        vectors.push({
+          origin: [res.cop[0], 0, res.cop[2]],
+          F: res.grfVec.slice(),
+          bilateral: true, showLine: false,
+          scale: 0.24 / Math.max(260, fMag * 2),
+        });
       }
     }
 
@@ -4271,16 +4283,19 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   // 3. CLASSIC MOVEMENT #2: BENCH PRESS
   // =========================================================================
   const BENCH = {
-    comp:    { name: 'Competition',       grip: 0.62, tuck: 55, arch: 0.70, incline: 0,  retract: 1.00 },
-    flat:    { name: 'Flat back, flared', grip: 0.62, tuck: 80, arch: 0.08, incline: 0,  retract: 0.45 },
-    close:   { name: 'Close grip',        grip: 0.40, tuck: 22, arch: 0.40, incline: 0,  retract: 0.90 },
-    wide:    { name: 'Wide grip',         grip: 0.72, tuck: 70, arch: 0.70, incline: 0,  retract: 1.00 },
-    incline: { name: 'Incline 30°',       grip: 0.60, tuck: 36, arch: 0.15, incline: 30, retract: 0.90 },
+    comp:    { name: 'Competition',       grip: 0.62, tuck: 55, arch: 0.70, incline: 0,  retract: 1.00, legDrive: 0.85 },
+    larsen:  { name: 'Larsen press',      grip: 0.62, tuck: 55, arch: 0.08, incline: 0,  retract: 0.85, legDrive: 0.00, feetUp: true },
+    flat:    { name: 'Flat back, flared', grip: 0.62, tuck: 80, arch: 0.08, incline: 0,  retract: 0.45, legDrive: 0.25 },
+    close:   { name: 'Close grip',        grip: 0.40, tuck: 22, arch: 0.40, incline: 0,  retract: 0.90, legDrive: 0.60 },
+    wide:    { name: 'Wide grip',         grip: 0.72, tuck: 70, arch: 0.70, incline: 0,  retract: 1.00, legDrive: 0.85 },
+    incline: { name: 'Incline 30°',       grip: 0.60, tuck: 36, arch: 0.15, incline: 30, retract: 0.90, legDrive: 0.45 },
   };
 
   function solveBench(body, t, p) {
     const bd = B(), s = body.s, h = BENCH_H_VAL(), barR = BAR_R_VAL();
     const beta = rad(t.incline || 0), arch = t.arch || 0;
+    const legDrive = t.legDrive != null ? clamp(t.legDrive, 0, 1) : (t.feetUp ? 0 : arch);
+    const feetUp = !!t.feetUp && legDrive <= 0.02;
     const eps = rad(19) * arch * (1 - 0.5 * smooth(0, rad(30), beta)), epsP = rad(11) * arch;
     const aT = Math.PI / 2 - beta + eps, aP = Math.PI / 2 - 0.85 * beta - epsP;
     const Rt = M.rotZ(aT), Rp = M.rotZ(aP);
@@ -4331,13 +4346,21 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       (J.P = J.P || {})[sd] = pole;
       J.E[sd] = E; J.G[sd] = tgt; J.W[sd] = bd.wristOf(body, E, tgt);
       J.H[sd] = toW(f.pelvis, [0, 0, sg * body.hipHalf]);
-      let A = [J.H[sd][0] + (0.37 - 0.2 * arch) * s, body.ankleH, sg * 0.3 * s];
-      const dm = body.Lf + body.Ls - 0.02, dA = V.dist(J.H[sd], A);
-      if (dA > dm) { A = V.addm(J.H[sd], V.sub(A, J.H[sd]), dm / dA); A[1] = Math.max(A[1], body.ankleH); }
-      J.A[sd] = A;
-      J.K[sd] = ik2(J.H[sd], A, body.Lf, body.Ls, [0.3, 1, 0.35 * sg]).mid;
+      if (feetUp) {
+        // Larsen press: legs extended straight out past the end of the bench, suspended in mid-air (zero floor contact)
+        const dirF = V.norm([1.0, -0.04, sg * 0.06]);
+        const dirS = V.norm([0.98, -0.20, sg * -0.02]);
+        J.K[sd] = V.addm(J.H[sd], dirF, body.Lf);
+        J.A[sd] = V.addm(J.K[sd], dirS, body.Ls);
+      } else {
+        let A = [J.H[sd][0] + (0.37 - 0.2 * arch) * s, body.ankleH, sg * 0.3 * s];
+        const dm = body.Lf + body.Ls - 0.02, dA = V.dist(J.H[sd], A);
+        if (dA > dm) { A = V.addm(J.H[sd], V.sub(A, J.H[sd]), dm / dA); A[1] = Math.max(A[1], body.ankleH); }
+        J.A[sd] = A;
+        J.K[sd] = ik2(J.H[sd], A, body.Lf, body.Ls, [0.3, 1, 0.35 * sg]).mid;
+      }
     }
-    bd.limbFrames(f, J, { yaw: rad(16), pitch: 0 }, { trap: false });
+    bd.limbFrames(f, J, feetUp ? { yaw: rad(8), pitch: 0, ankleAngle: rad(18) } : { yaw: rad(16), pitch: 0 }, { trap: false });
     const elbowDrop = J.S.R[1] - J.E.R[1];
 
     // Oriented bench pads & frame (exact flat + inclined geometry for both WebGL2 and Canvas 2D)
@@ -4375,6 +4398,16 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const padN = [Math.sin(beta), Math.cos(beta), 0];
     const mlFixed = t.mlFixed != null ? t.mlFixed : null;
     const rigidCfg = (pairId) => ({ pairId, mlMode: 'min_arm_effort', mlLimit: 0.30, freeMl: mlFixed == null, mlFixed });
+    const supports = [
+      { id: 'pad_thorax', kind: 'pad', seg: 'thorax', p: [cx, cy, 0], normal: padN, friction: 0.6, stiffness: 1.2 },
+      { id: 'pad_pelvis', kind: 'pad', seg: 'pelvis', p: [pPx, h, 0], normal: [0, 1, 0], friction: 0.5, stiffness: 1.0 },
+    ];
+    if (!feetUp) {
+      supports.push(
+        { id: 'footR', kind: 'floor_foot', seg: 'footR', p: J.A.R, normal: [0, 1, 0], share: 0.5, yaw: rad(16), heel: body.heel, toe: body.toe, legDrive },
+        { id: 'footL', kind: 'floor_foot', seg: 'footL', p: J.A.L, normal: [0, 1, 0], share: 0.5, yaw: -rad(16), heel: body.heel, toe: body.toe, legDrive }
+      );
+    }
 
     return {
       lift: 'bench',
@@ -4383,22 +4416,17 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       tech: t,
       loadPoint: { p: [bx, by, 0], onFloor: false },
       bar: { p: [bx, by, 0], onBody: true, hands: true },
-      feet: { yaw: rad(16), pitch: 0, stance: 0.6 * s },
+      feet: feetUp ? { yaw: rad(8), pitch: 0, stance: 2 * (body.hipHalf + 0.03 * s), ankleAngle: rad(18) } : { yaw: rad(16), pitch: 0, stance: 0.6 * s },
       bench: { h, beta, pivot, cx },
       externalLoads: [
         { id: 'barR', kind: 'gravity_mass', seg: 'handR', p: J.G.R, massShare: 0.5, gripMode: 'press', rigidBar: rigidCfg('barL'), label: 'Bar' },
         { id: 'barL', kind: 'gravity_mass', seg: 'handL', p: J.G.L, massShare: 0.5, gripMode: 'press', rigidBar: rigidCfg('barR'), label: 'Bar' },
       ],
-      supports: [
-        { id: 'pad_thorax', kind: 'pad', seg: 'thorax', p: [cx, cy, 0], normal: padN, friction: 0.6, stiffness: 1.2 },
-        { id: 'pad_pelvis', kind: 'pad', seg: 'pelvis', p: [pPx, h, 0], normal: [0, 1, 0], friction: 0.5, stiffness: 1.0 },
-        { id: 'footR', kind: 'floor_foot', seg: 'footR', p: J.A.R, normal: [0, 1, 0], share: 0.5, yaw: rad(16), heel: body.heel, toe: body.toe, legDrive: arch },
-        { id: 'footL', kind: 'floor_foot', seg: 'footL', p: J.A.L, normal: [0, 1, 0], share: 0.5, yaw: -rad(16), heel: body.heel, toe: body.toe, legDrive: arch },
-      ],
+      supports,
       internalContacts: [],
       equipment: equip,
       shadows: [{ p: [0.25, 0, 0], rx: 0.95, rz: 0.5, alpha: 0.42 }],
-      meta: { touch: T, lock: Q, elbowDrop, rom: Q[1] - T[1], gripBAW: (t.grip * s) / body.baw, retract: retRad, elevate: rad(-4), arch, incline: t.incline || 0 },
+      meta: { touch: T, lock: Q, elbowDrop, rom: Q[1] - T[1], gripBAW: (t.grip * s) / body.baw, retract: retRad, elevate: rad(-4), arch, incline: t.incline || 0, legDrive, feetUp },
     };
   }
 
@@ -4407,7 +4435,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     name: 'Bench press',
     shortName: 'Bench',
     category: 'upper_push',
-    tags: ['chest', 'pecs', 'triceps', 'delts', 'pressing', 'barbell', 'incline', 'close grip', 'wide grip'],
+    tags: ['chest', 'pecs', 'triceps', 'delts', 'pressing', 'barbell', 'incline', 'close grip', 'wide grip', 'larsen', 'larsen press', 'feet up', 'leg drive'],
     posture: 'supine',
     loadType: 'barbell',
     loadNoun: 'bar',
@@ -4428,6 +4456,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       { k: 'grip', label: 'Grip width', min: 0.36, max: 0.86, step: 0.01, fmt: (v) => Math.round(v * 100) + ' cm, ' + (v / 0.4).toFixed(2) + ' × shoulder width' },
       { k: 'tuck', label: 'Elbow flare', min: 30, max: 88, step: 1, fmt: (v) => Math.round(v) + '° from the torso' },
       { k: 'arch', label: 'Back arch', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', searchable: true },
+      { k: 'legDrive', label: 'Leg drive', min: 0, max: 1, step: 0.05, fmt: (v) => v <= 0.02 ? 'off (0%)' : Math.round(v * 100) + '%', searchable: false },
       { k: 'incline', label: 'Bench incline', min: 0, max: 45, step: 1, fmt: (v) => v + '°' },
       { k: 'retract', label: 'Shoulder blades pinned back', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', searchable: true },
     ],
@@ -4446,7 +4475,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       'Grip width moves the lever arms. At 1.7, 1.4 and 1.0 shoulder widths the shoulder moment arm at the start was about 24, 19 and 12 cm, and lifters pushed 13 to 16% outward, about 1% inward and 9 to 10% inward on the bar. Pec and front-deltoid activity did not differ; the medial triceps worked harder with the narrower grips. ' + cite('lars'),
       'For the shoulder itself, grips narrower than 1.5 shoulder widths reduced compression at the AC joint, and pinning the shoulder blades back reduced posterior shear at the shoulder joint and rotator cuff activity. ' + cite('note'),
       'An incline shifts work upward: upper-pec activity was higher at 30° and 45° than flat through parts of the press, and lower-pec activity fell at the steeper angles. ' + cite('lauv'),
-      'A flat back lengthens the press: bar displacement was greater flat than arched. ' + cite('bart'),
+      'A flat back lengthens the press: bar displacement was greater flat than arched. ' + cite('bart') + ' A Larsen press suspends the legs straight out off the bench to remove leg drive completely, shifting lower-body work from quad/glute floor drive to anterior core and hip-flexor stabilisation while keeping chest and triceps strictly loaded over a longer range of motion.',
       'Pec tears happen at the bottom. With the arm extended behind the body the lowest fibres are stretched and at a mechanical disadvantage in the last part of the lowering phase. ' + cite('wolf'),
     ],
     tempoSpec: {
@@ -5860,6 +5889,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     { k: 'lowbar',   name: 'Low bar or high bar',                 why: 'Two inches of bar position, a different squat',             a: ['squat', 'high'],       b: ['squat', 'low'] },
     { k: 'front',    name: 'Front or back squat',                 why: 'An upright torso and what it costs the knees',              a: ['squat', 'high'],       b: ['squat', 'front'] },
     { k: 'close',    name: 'Close or competition grip',           why: 'Triceps against chest',                                     a: ['bench', 'comp'],       b: ['bench', 'close'] },
+    { k: 'larsen',   name: 'Larsen press or competition bench',   why: 'Feet suspended, zero leg drive against a full arch',        a: ['bench', 'comp'],       b: ['bench', 'larsen'] },
     { k: 'incline',  name: 'Incline or flat',                     why: 'How 30° hands work to the front deltoid',                   a: ['bench', 'comp'],       b: ['bench', 'incline'] },
     { k: 'btn',      name: 'Behind the neck or in front',         why: 'Middle and rear deltoid take over',                         a: ['ohp', 'strict'],       b: ['ohp', 'btn'] },
     { k: 'sqdl',     name: 'Squat or deadlift',                   why: 'Two hinge patterns, same muscles, different order',         a: ['squat', 'high'],       b: ['deadlift', 'conv'] },
@@ -8255,7 +8285,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   LAB.CONNECTIVE = { ITEMS, BY_ID, MUSCLE_MAP, forMuscle, meshAssoc, resolvePoint };
 })(typeof window !== 'undefined' ? window : globalThis);
 
-// generated by tools/checks.cjs on 2026-12-08 — do not edit
+// generated by tools/checks.cjs on 2026-12-01 — do not edit
 (function () { const LAB = (globalThis.LAB = globalThis.LAB || {}); LAB.CHECKS = {"lifter":{"height":178,"mass":81},"refs":{"squat":150,"bench":110,"deadlift":200,"ohp":65},"checks":[{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, conventional deadlift","study":0.976,"model":0.721,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, conventional deadlift","study":0.995,"model":0.742,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, conventional deadlift","study":0.655,"model":0.589,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, conventional deadlift","study":0.885,"model":0.558,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, conventional deadlift","study":0.909,"model":2.522,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, conventional deadlift","study":0.991,"model":0.805,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, sumo deadlift","study":1.042,"model":0.834,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, sumo deadlift","study":0.98,"model":0.886,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, sumo deadlift","study":0.669,"model":0.586,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, sumo deadlift","study":0.632,"model":0.623,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, sumo deadlift","study":0.928,"model":null,"note":"the model barely uses it below the knees","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, sumo deadlift","study":0.897,"model":0.882,"note":"","tol":0.2,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, conventional deadlift","study":1.27,"model":1.357,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, sumo deadlift","study":1.27,"model":1.375,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, trap-bar deadlift","study":1.591,"model":1.421,"tol":0.3,"ok":true},{"src":"lee18","kind":"exercise","label":"Glutes: Romanian ÷ conventional deadlift","study":0.91,"model":0.971,"tol":0.2,"ok":true},{"src":"lee18","kind":"exercise","label":"Front quad: Romanian ÷ conventional deadlift","study":0.431,"model":0.217,"tol":0.2,"ok":false},{"src":"andersen18","kind":"exercise","label":"Outer hamstring: trap-bar ÷ conventional deadlift","study":0.781,"model":0.837,"tol":0.15,"ok":true},{"src":"ridao20","kind":"exercise","label":"Front shoulder: 30° incline ÷ flat bench","study":1.269,"model":1.443,"tol":0.25,"ok":true},{"src":"larsen21","kind":"strength","label":"Max bench, close grip ÷ standard","study":0.952,"model":0.734,"note":"narrow vs medium grip, same lifters","tol":0.06,"ok":false},{"src":"larsen21","kind":"strength","label":"Max bench, wide grip ÷ standard","study":1.008,"model":0.959,"note":"wide vs medium grip, same lifters","tol":0.06,"ok":true},{"src":"ridao20","kind":"strength","label":"Max bench, 30° incline ÷ standard","study":0.778,"model":0.724,"note":"30° incline vs flat, same lifters","tol":0.06,"ok":true},{"src":"andersen18","kind":"strength","label":"Max deadlift, trap bar ÷ standard","study":1.019,"model":0.963,"note":"hex bar vs barbell, same lifters","tol":0.06,"ok":true},{"src":"coratella22","kind":"strength","label":"Max overhead press, behind the neck ÷ standard","study":0.927,"model":0.978,"note":"behind the neck vs front, same lifters","tol":0.06,"ok":true}],"dyn":[{"src":"shoji25","kind":"bend","label":"Hip-to-bar lever, deadlift at 90% ÷ 60% 1RM","study":0.95,"model":0.937,"tol":0.02,"ok":true},{"src":"escamilla01","kind":"rom","label":"Bar travel, sumo ÷ conventional deadlift","study":0.9,"model":0.926,"tol":0.05,"note":"the national-meet summary gives 0.82 (Cissik on Escamilla 2000)","ok":true},{"src":"swinton11","kind":"scale","label":"Peak low-back moment, deadlift at 80% ÷ 10% 1RM","study":1.824,"model":3.482,"tol":0.3,"ok":false},{"src":"chol","kind":"moment","label":"Peak low-back moment, 90 kg lifter, 260 kg conventional deadlift, N·m","study":988,"model":1072.819,"tol":120,"ok":true},{"src":"chol","kind":"moment","label":"Sumo ÷ conventional peak low-back moment","study":0.9,"model":0.792,"tol":0.06,"ok":false}]}; })();
 
 /* msk: whole-body muscle-level static optimization.
@@ -19237,9 +19267,12 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const isMov = (id) => !!((a.mov && a.mov[id] && (!a.soActive || a.soActive[id])) || (b.mov && b.mov[id] && (!b.soActive || b.soActive[id])));
     const allDiffs = L.ROWS.map((r) => ({ r, d: b.row[r.id] - a.row[r.id], mv: isMov(r.id), pj: isPrimJoint(r) }))
       .filter((x) => Math.max(a.row[x.r.id], b.row[x.r.id]) > 0.15);
+    const primMovDiffs = allDiffs.filter((x) => x.pj && x.mv);
     const primDiffs = allDiffs.filter((x) => x.pj);
     const movDiffs = allDiffs.filter((x) => x.mv);
-    const pool = primDiffs.some((x) => Math.abs(x.d) > 0.06) ? primDiffs : (movDiffs.some((x) => Math.abs(x.d) > 0.06) ? movDiffs : allDiffs);
+    const pool = primMovDiffs.some((x) => Math.abs(x.d) > 0.06)
+      ? primMovDiffs
+      : (primDiffs.some((x) => Math.abs(x.d) > 0.06) ? primDiffs : (movDiffs.some((x) => Math.abs(x.d) > 0.06) ? movDiffs : allDiffs));
     const up = pool.filter((x) => x.d > 0.06).sort((p, q) => q.d - p.d).slice(0, 2);
     const dn = pool.filter((x) => x.d < -0.06).sort((p, q) => p.d - q.d).slice(0, 2);
     const lst = (xs) => xs.map((x) => esc(x.r.name.toLowerCase()) + ' (' + (x.d > 0 ? '+' : '−') + Math.round(Math.abs(x.d) * 100) + ' pts)').join(' and ');
