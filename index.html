@@ -1070,7 +1070,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
             <button type="button" data-view="overlay" aria-pressed="false">Overlay</button>
           </div>
           <button type="button" class="tbtn" id="paint"></button>
-          <button type="button" class="tbtn dot" id="forces" aria-pressed="true" title="Show force transmission through the body, external loads, and moment arms">Forces</button>
+          <button type="button" class="tbtn dot" id="forces" aria-pressed="true">Forces</button>
           <button type="button" class="tbtn morph-trig" id="morphBtn" aria-pressed="false" title="Explore short vs. long body proportions live">Body morph</button>
         </div>
         <div class="morphbar" id="morphBar" role="region" aria-label="Body proportions extremes explorer" hidden>
@@ -2737,6 +2737,12 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const A = J.A && J.A.R, K = J.K && J.K.R, Hj = J.H && J.H.R;
     const S = J.S && J.S.R, E = J.E && J.E.R, W = J.W && J.W.R, Gp = J.G && J.G.R;
 
+    // Active floor support reaction on right foot (distinguishes closed-chain floor drive/rooting from open-chain suspended legs)
+    const footSupW = (extBySeg.footR || []).find((w) => w.kind === 'support');
+    res.footSup = footSupW
+      ? { F: V.len(footSupW.F), Fx: Math.abs(footSupW.F[0]), Fy: Math.max(0, footSupW.F[1]), active: V.len(footSupW.F) > 15 }
+      : { F: 0, Fx: 0, Fy: 0, active: false };
+
     // Lower limb joints (right side canonical)
     if (A && K && Hj && Mjoint.footR && Mjoint.tibR && Mjoint.femR) {
       const zfoot = M.col(f.footR.R, 2);
@@ -2763,7 +2769,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       }
       const ankleActive = hasFloorOnly || hasFloorLegs;
       res.joints.ankle = {
-        M: Mankle, pos: A, arm: grfArm(A, zfoot, -1), angle: ankleAng,
+        M: Mankle, F: Fjoint.footR ? V.len(Fjoint.footR) : 0, pos: A, arm: grfArm(A, zfoot, -1), angle: ankleAng,
         angleLabel: ankleAng >= 0 ? 'Ankle dorsiflexed' : 'Ankle plantarflexed',
         dirNote: Mankle >= 0 ? 'Plantarflexion moment (calves)' : 'Dorsiflexion moment (shin)',
         active: ankleActive, terms: ankleTerms,
@@ -2790,7 +2796,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       }
       const kneeActive = hasFloorOnly || hasFloorLegs || Math.abs(Mknee) > 1.0;
       res.joints.knee = {
-        M: Mknee, pos: K, kappa, angle: kappa, arm: kneeArm,
+        M: Mknee, F: Fjoint.tibR ? V.len(Fjoint.tibR) : 0, pos: K, kappa, angle: kappa, arm: kneeArm,
         angleLabel: 'Knee flexed',
         dirNote: Mknee < -2 ? 'Knee flexion moment (hamstrings & gastroc)' : 'Knee extension moment (quadriceps)',
         active: kneeActive, terms: kneeTerms,
@@ -2824,7 +2830,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       }
       const hipActive = hasFloorOnly || hasFloorLegs || Math.abs(Mhip) > 1.0 || kneeActive;
       res.joints.hip = {
-        M: Mhip, Mab: MhipAb, pos: Hj, arm: hipArm, flex: hipFlex, angle: hipFlex,
+        M: Mhip, Mab: MhipAb, F: Fjoint.femR ? V.len(Fjoint.femR) : 0, pos: Hj, arm: hipArm, flex: hipFlex, angle: hipFlex,
         angleLabel: 'Hip flexed',
         dirNote: Mhip >= 0 ? 'Hip extension moment (glutes & hamstrings)' : 'Hip flexion moment',
         padFlexSlack: pelvisHipFlexSlack,
@@ -2886,14 +2892,15 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       const incl = Math.acos(cosT);
       const trunkActive = hasFloorOnly || Math.abs(Mlum) > 4 || Math.abs(MTL) > 4;
       res.joints.lumbar = {
-        M: Mlum, pos: LSp, arm: extSumF > 1 ? Math.abs(extSumM / extSumF) : 0,
+        M: Mlum, F: Fjoint.lumbar ? V.len(Fjoint.lumbar) : 0, axialLoad, shearLoad,
+        pos: LSp, arm: extSumF > 1 ? Math.abs(extSumM / extSumF) : 0,
         comp: Fm + axialLoad, shear: shearLoad - Fm * Math.sin(rad(5)), Fm, incl,
         angle: incl, angleLabel: 'Trunk leaned',
         dirNote: Mlum >= 0 ? 'Spinal extension moment (back extensors)' : 'Spinal flexion moment (abdominals)',
         active: trunkActive, terms: lumTerms,
       };
       res.joints.thoracolumbar = {
-        M: MTL, pos: TL, active: trunkActive,
+        M: MTL, F: Fjoint.thorax ? V.len(Fjoint.thorax) : 0, pos: TL, active: trunkActive,
         angle: incl, angleLabel: 'Trunk leaned',
         terms: [{ label: 'Upper trunk & load above T12/L1', F: Math.max(1, V.len(Fjoint.thorax)), d: Math.abs(MTL) / Math.max(1, V.len(Fjoint.thorax)), M: MTL, prov: 'jointM' }],
       };
@@ -2985,7 +2992,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 
       const shActive = hasArmLoad || magS > 12;
       res.joints.shoulder = {
-        M: magS, flex: Mt[2], hadd: Mt[1], axial: V.dot(Ms, u),
+        M: magS, F: Fjoint.humR ? V.len(Fjoint.humR) : 0, flex: Mt[2], hadd: Mt[1], axial: V.dot(Ms, u),
         pos: S, arm: FhandExtMag > 5 ? magS / FhandExtMag : 0,
         armX: Gp[0] - S[0], armZ: Gp[2] - S[2],
         drop: pose.meta && pose.meta.elbowDrop != null ? pose.meta.elbowDrop : (S[1] - E[1]),
@@ -3004,7 +3011,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         elbTerms.push({ label: handLabel, F: FhandExtMag, d: Math.abs(MeL) / FhandExtMag, M: MeL, prov: 'barF' });
       }
       res.joints.elbow = {
-        M: Melb, pos: E, arm: FhandExtMag > 5 ? Math.abs(Melb) / FhandExtMag : 0,
+        M: Melb, F: Fjoint.faR ? V.len(Fjoint.faR) : 0, pos: E, arm: FhandExtMag > 5 ? Math.abs(Melb) / FhandExtMag : 0,
         kappa: ke, angle: ke, angleLabel: 'Elbow bent',
         dirNote: Melb >= 0 ? 'Elbow extension moment (triceps)' : 'Elbow flexion moment (biceps & brachialis)',
         active: shActive, terms: elbTerms,
@@ -3028,11 +3035,11 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           const Fsh = V.len(V.perp(FhandExtVec, yh));
           Fgrip = Ftens + 0.5 * Fsh + 0.18 * Fcomp;
         } else if (gripMode === 'press') {
-          Fgrip = 0.22 * FhandExtMag;
+          Fgrip = 0.32 * FhandExtMag;
         } else if (gripMode === 'clamp') {
-          Fgrip = 0.40 * FhandExtMag;
+          Fgrip = 0.46 * FhandExtMag;
         } else {
-          Fgrip = 0.25 * FhandExtMag;
+          Fgrip = 0.28 * FhandExtMag;
         }
       }
       const wristActive = Fgrip > 5 || Math.abs(Mflex) > 1.5;
@@ -3056,19 +3063,22 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
             FshelfW = V.add(FshelfW, V.mul(w.F, -0.35));
           }
         }
+        const FshelfMag = V.len(FshelfW);
         const FscapW = V.add(Fjoint.scapR, FshelfW);
         const RtT = M.T(f.thorax.R);
         const Fst = M.ap(RtT, FscapW);
         const hasThoraxPad = padSups.some((ps) => ps.seg === 'thorax');
         // Distinguish tensile arm hanging (full muscular elevation) vs axial compressive pressing
         // (where clavicular strut / ribcage bears ~75% of axial push while muscles drive upward rotation)
-        const armCompressive = V.dot(Fjoint.scapR, u) > 25 && V.len(FshelfW) < 10;
+        const armCompressive = V.dot(Fjoint.scapR, u) > 25 && FshelfMag < 10;
         const Felev = armCompressive ? Fst[1] * 0.22 : Fst[1];
-        let Fretract = -Fst[0];
-        if (hasThoraxPad && Fretract < 0) Fretract *= 0.25;
         const retPosture = (pose.meta && pose.meta.retract != null) ? pose.meta.retract : 0;
         const FloadRef = V.len(FscapW);
-        if (retPosture > 0) Fretract += retPosture * (120 + 0.35 * FloadRef);
+        let Fretract = -Fst[0];
+        // When thorax rests on a pad, the pad's normal force directly opposes posterior scapular displacement;
+        // active scapular pinning (retPosture > 0) recruits mid/lower traps & rhomboids to hold the retracted shelf.
+        if (hasThoraxPad && Fretract < 0) Fretract *= retPosture > 0.03 ? 0.06 : 0.22;
+        if (retPosture > 0) Fretract += retPosture * (hasThoraxPad ? (160 + 0.45 * FloadRef) : (120 + 0.35 * FloadRef));
 
         const ghLoc = M.ap(RtT, V.sub(S, f.thorax.p));
         const icLoc = [ghLoc[0] - 0.04 * s, ghLoc[1] - 0.04 * s, ghLoc[2] - 0.06 * s];
@@ -3077,7 +3087,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         const MupRot = MupGeo + 0.32 * Math.max(0, Mt[2]) * smooth(rad(35), rad(135), elev);
         const scapActive = FloadRef > 25 || Math.abs(retPosture) > 0.05 || shActive;
         res.joints.scap = {
-          M: MupRot, Felev, Fretract, MupRot, F: FloadRef,
+          M: MupRot, Felev, Fretract, MupRot, F: FloadRef, Fshelf: FshelfMag,
           pos: toW(f.thorax, [body.GH[0] - 0.04 * s, body.GH[1] - 0.02 * s, body.GH[2] * 0.6]),
           elev, active: scapActive,
           terms: [
@@ -3089,208 +3099,11 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
 
     // ---- Stage 4c: Generic res.forceViz (Zero Lift Checks!) ----
-    res.forceViz = buildForceViz(pose, body, res, evalLoads, padReactions, hasFloorOnly, Fjoint, extBySeg, by);
+    res.forceViz = buildForceViz(pose, res, evalLoads, padReactions, hasFloorOnly);
     return res;
   }
 
-  // Movement-agnostic kinetic-chain force transmission extractor (Zero Lift Checks!).
-  // Uses exact Stage 4 RNE internal joint forces (Fjoint) + Kirchhoff Support->Load flux on BODY.TREE
-  // to emit directed 3D skeletal conduits showing how force travels from supports through the body to loads.
-  function buildForceChain(pose, body, Fjoint, extBySeg, by) {
-    const f = pose.frames, J = pose.J;
-    if (!f || !f.pelvis || !f.thorax) return { chain: [], nodes: [] };
-
-    const s = body.s, ts = body.ts || 1;
-    const pPelvis = f.pelvis.p;
-    const pLumbar = f.lumbar ? f.lumbar.p : pPelvis;
-    const pThorax = f.thorax.p;
-    const pUpper = toW(f.thorax, [0.02 * s, 0.225 * s * ts, 0]);
-
-    // 1. Gather per-segment external support flux (+S), external load flux (-L), and gravity weight (-W)
-    const FsupSeg = {}, FloadSeg = {}, Wseg = {};
-    let S_tot = 0, Lext_tot = 0, W_tot = 0;
-    for (const seg of TREE) {
-      let supM = 0, ldM = 0;
-      for (const w of extBySeg[seg.id] || []) {
-        if (w.kind === 'internal_pair') continue;
-        const m = V.len(w.F);
-        if (m < 1) continue;
-        if (w.kind === 'support') supM += m;
-        else ldM += m;
-      }
-      const wM = by[seg.id] ? V.len(by[seg.id].W) : 0;
-      FsupSeg[seg.id] = supM;
-      FloadSeg[seg.id] = ldM;
-      Wseg[seg.id] = wM;
-      S_tot += supM;
-      Lext_tot += ldM;
-      W_tot += wM;
-    }
-    const L_tot = Lext_tot + W_tot;
-
-    // 2. Post-order tree walk: Kirchhoff signed Support->Load flux & bridge membership
-    //    subFlux[id] > 0 => subtree is a net Support source => force flows seg -> parent
-    //    subFlux[id] < 0 => subtree is a net Load sink     => force flows parent -> seg
-    const subFlux = {}, subSup = {}, subLoad = {}, subW = {}, activeEdge = {};
-    const BW_MASS_THRESH = Math.max(185, 0.24 * W_tot); // heavy trunk mass (e.g. bodyweight dip), excludes single hanging limb (~16% BW)
-    for (let i = TREE.length - 1; i >= 0; i--) {
-      const seg = TREE[i], id = seg.id;
-      const q = (S_tot > 1 ? FsupSeg[id] / S_tot : 0) - (L_tot > 1 ? (FloadSeg[id] + Wseg[id]) / L_tot : 0);
-      let fl = q, ss = FsupSeg[id], sl = FloadSeg[id], sw = Wseg[id];
-      for (const ch of CHILDREN[id]) {
-        fl += subFlux[ch.id] || 0;
-        ss += subSup[ch.id] || 0;
-        sl += subLoad[ch.id] || 0;
-        sw += subW[ch.id] || 0;
-      }
-      subFlux[id] = fl;
-      subSup[id] = ss;
-      subLoad[id] = sl;
-      subW[id] = sw;
-
-      if (!seg.parent || !Fjoint[id]) { activeEdge[id] = false; continue; }
-      const Fmag = V.len(Fjoint[id]);
-      if (Fmag < 55) { activeEdge[id] = false; continue; }
-      const compSup = S_tot - ss;
-      const compLoad = Lext_tot - sl;
-      const compW = W_tot - sw;
-      // Edge is on an active kinetic transmission bridge iff Support sits on one side and Load (or whole-body trunk mass) sits on the other
-      const onSupToLoad = (ss > 18 && compLoad > 18) || (sl > 18 && compSup > 18);
-      const onSupToTrunk = (ss > 18 && compW > BW_MASS_THRESH) || (compSup > 18 && sw > BW_MASS_THRESH && ss <= 18 && sl <= 18);
-      activeEdge[id] = onSupToLoad || onSupToTrunk;
-    }
-
-    const chain = [];
-    const nodes = [];
-    const nodeSeen = [];
-    const addNode = (p, F, kind) => {
-      if (!p) return;
-      for (const n of nodeSeen) {
-        if (V.dist(n.p, p) < 0.025) {
-          n.F = Math.max(n.F, F);
-          if (kind !== 'joint') n.kind = kind;
-          return;
-        }
-      }
-      const nd = { p: p.slice(), F, kind };
-      nodeSeen.push(nd);
-      nodes.push(nd);
-    };
-
-    const pushLink = (pProx, pDist, segId, Fvec, dirToParent, kind) => {
-      if (!pProx || !pDist) return;
-      const len = V.dist(pProx, pDist);
-      if (len < 0.015) return;
-      const F = V.len(Fvec);
-      if (F < 45) return;
-      // Orient a -> b strictly in physical Support -> Load transmission direction
-      const a = dirToParent ? pDist : pProx;
-      const b = dirToParent ? pProx : pDist;
-      const u = V.mul(V.sub(pDist, pProx), 1 / len);
-      // Fjoint[seg] is force parent exerts ON seg at pProx:
-      // pulling seg toward parent (dot(Fjoint, u) < 0) => tension; pushing seg away from parent (dot > 0) => compression
-      const axFrac = V.dot(Fvec, u) / F;
-      const mode = axFrac > 0.30 ? 'comp' : axFrac < -0.30 ? 'tens' : 'shear';
-      const norm = clamp(Math.sqrt(F / 1150), 0.24, 1.0);
-      chain.push({ a: a.slice(), b: b.slice(), F, norm, mode, seg: segId, kind });
-      if (kind === 'bone') {
-        addNode(a, F, 'joint');
-        addNode(b, F, 'joint');
-      }
-    };
-
-    // 3. Emit active skeletal bone conduits along anatomical axes
-    for (const sd of ['R', 'L']) {
-      // Lower limb: foot -> ankle -> knee -> hip -> pelvis
-      const A = J.A && J.A[sd], K = J.K && J.K[sd], H = J.H && J.H[sd];
-      const femId = 'fem' + sd, tibId = 'tib' + sd, footId = 'foot' + sd;
-      if (activeEdge[femId] && H) {
-        const dirP = (subFlux[femId] || 0) >= 0;
-        pushLink(pPelvis, H, femId, Fjoint[femId], dirP, 'bone');
-        if (activeEdge[tibId] && K) {
-          pushLink(H, K, femId, Fjoint[femId], dirP, 'bone');
-        }
-      }
-      if (activeEdge[tibId] && K && A && activeEdge[footId]) {
-        const dirP = (subFlux[tibId] || 0) >= 0;
-        pushLink(K, A, tibId, Fjoint[tibId], dirP, 'bone');
-      }
-
-      // Upper limb: upperThorax -> shoulder -> elbow -> wrist
-      const S = J.S && J.S[sd], E = J.E && J.E[sd], W = J.W && J.W[sd];
-      const scapId = 'scap' + sd, humId = 'hum' + sd, faId = 'fa' + sd, handId = 'hand' + sd;
-      if (activeEdge[scapId] && S) {
-        const dirP = (subFlux[scapId] || 0) >= 0;
-        pushLink(pUpper, S, scapId, Fjoint[scapId], dirP, 'bone');
-      }
-      if (activeEdge[humId] && S && E && (activeEdge[faId] || activeEdge[handId])) {
-        const dirP = (subFlux[humId] || 0) >= 0;
-        pushLink(S, E, humId, Fjoint[humId], dirP, 'bone');
-      }
-      if (activeEdge[faId] && E && W && activeEdge[handId]) {
-        const dirP = (subFlux[faId] || 0) >= 0;
-        pushLink(E, W, faId, Fjoint[faId], dirP, 'bone');
-      }
-    }
-
-    // Axial spine column: pelvis -> lumbar (L5/S1) -> thorax (T12/L1) -> upperThorax (T2/T3)
-    if (activeEdge.lumbar && Fjoint.lumbar) {
-      const dirP = (subFlux.lumbar || 0) >= 0;
-      pushLink(pPelvis, pLumbar, 'lumbar', Fjoint.lumbar, dirP, 'bone');
-    }
-    if (activeEdge.thorax && Fjoint.thorax) {
-      const dirP = (subFlux.thorax || 0) >= 0;
-      pushLink(pLumbar, pThorax, 'thorax', Fjoint.thorax, dirP, 'bone');
-      pushLink(pThorax, pUpper, 'thorax', Fjoint.thorax, dirP, 'bone');
-    }
-
-    // 4. Emit external contact bridges (Support -> Bone Hub, or Bone Hub -> Load)
-    const hubForSeg = (segId, wp) => {
-      if (segId === 'pelvis') return pPelvis;
-      if (segId === 'lumbar') return pLumbar;
-      if (segId === 'thorax') return pUpper;
-      if (segId === 'footR' || segId === 'footL') return J.A && J.A[segId.slice(-1)];
-      if (segId === 'handR' || segId === 'handL') return J.W && J.W[segId.slice(-1)];
-      if (segId === 'tibR' || segId === 'tibL') return J.K && J.K[segId.slice(-1)];
-      if (segId === 'femR' || segId === 'femL') {
-        const sd = segId.slice(-1), H = J.H && J.H[sd], K = J.K && J.K[sd];
-        if (!H || !K) return H || K;
-        const d = V.sub(K, H), l2 = V.dot(d, d) || 1;
-        const t = clamp(V.dot(V.sub(wp, H), d) / l2, 0.15, 0.85);
-        return V.addm(H, d, t);
-      }
-      return f[segId] ? f[segId].p : null;
-    };
-
-    for (const seg of TREE) {
-      const id = seg.id;
-      for (const w of extBySeg[id] || []) {
-        if (w.kind === 'internal_pair') continue;
-        const fm = V.len(w.F);
-        if (fm < 45) continue;
-        // Skip external supports on isolated non-active distal limbs (e.g. unweighted pad)
-        const isSup = w.kind === 'support';
-        const hub = hubForSeg(id, w.p);
-        if (!hub) continue;
-        // If support enters bone: a = w.p -> b = hub; if load exits bone: a = hub -> b = w.p
-        const dist = V.dist(w.p, hub);
-        addNode(w.p, fm, isSup ? 'support' : 'load');
-        if (dist >= 0.025) {
-          const norm = clamp(Math.sqrt(fm / 1150), 0.24, 1.0);
-          chain.push({
-            a: (isSup ? w.p : hub).slice(),
-            b: (isSup ? hub : w.p).slice(),
-            F: fm, norm, mode: isSup ? 'comp' : 'load', seg: id, kind: 'contact',
-          });
-          addNode(hub, fm, 'joint');
-        }
-      }
-    }
-
-    return { chain, nodes };
-  }
-
-  function buildForceViz(pose, body, res, evalLoads, padReactions, hasFloorOnly, Fjoint, extBySeg, by) {
+  function buildForceViz(pose, res, evalLoads, padReactions, hasFloorOnly) {
     const vectors = [], brackets = [], guides = [], rings = [];
     const j = res.joints, J = pose.J;
     const loadRef = Math.max(150, res.load || 0, 500);
@@ -3408,7 +3221,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           origin: [res.cop[0], 0, res.cop[2]],
           F: res.grfVec.slice(),
           bilateral: true, showLine: false,
-          scale: 0.26 / Math.max(240, fMag * 1.35),
+          scale: 0.24 / Math.max(260, fMag * 2),
         });
       }
     }
@@ -3421,8 +3234,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       if (!jk || !jk.pos || !jk.active) continue;
       rings.push({ joint: k, pos: jk.pos, q: 0, bilateral: false });
     }
-    const { chain, nodes } = Fjoint ? buildForceChain(pose, body, Fjoint, extBySeg, by) : { chain: [], nodes: [] };
-    return { vectors, brackets, guides, rings, chain, nodes };
+    return { vectors, brackets, guides, rings };
   }
 
   // ============================================================================
@@ -3480,7 +3292,10 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   function solvePoseDispatch(body, lift, tech, tl, loadKg) {
     const mov = LAB.MOVEMENTS && LAB.MOVEMENTS[lift];
     if (mov && mov.solvePose) {
-      return mov.solvePose(body, tech, tl.p, { load: loadKg, pct: tl.pct, asc: tl.asc, phaseId: tl.phaseId, dir: tl.dir });
+      return mov.solvePose(body, tech, tl.p, {
+        load: loadKg, pct: tl.pct, asc: tl.asc, conc: tl.conc,
+        ramp: tl.ramp, sl: tl.sl, phaseId: tl.phaseId, dir: tl.dir,
+      });
     }
     if (LAB.solve) return LAB.solve(body, lift, tech, tl, loadKg);
     return BODY.neutralPose(body);
@@ -3495,14 +3310,14 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const mov = LAB.MOVEMENTS && LAB.MOVEMENTS[lift];
     const ts = (mov && mov.tempoSpec) || { eccD: 1.8, concD: 1.4 };
 
-    // Sample primary load coordinate across p in [0, 1] for both asc=false and asc=true
+    // Sample primary load coordinate across p in [0, 1] for both eccentric (false) and concentric/ascent (true)
     const N = 40, tab = {};
     let arcRom = 0;
     for (const asc of [false, true]) {
       const ys = [];
       let prevP = null, arc = 0;
       for (let i = 0; i <= N; i++) {
-        const pose = solvePoseDispatch(body, lift, t, { p: i / N, dir: 0, ramp: 1, asc, pct }, load);
+        const pose = solvePoseDispatch(body, lift, t, { p: i / N, dir: 0, ramp: 1, asc, conc: asc, pct }, load);
         const lp = loadPosOf(pose);
         ys.push(lp[1]);
         if (prevP) arc += V.dist(prevP, lp);
@@ -3551,7 +3366,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const Tc = cg ? cg.d : 1, Te = eg ? eg.d : 1;
     const vMean = rom / Math.max(0.1, Tc);
     const concU = cg ? [cg.t0 / T, (cg.t0 + cg.d) / T] : [0, 1];
-    const ysOf = (g) => tab[!!g.asc];
+    const ysOf = (g) => tab[!!(g.asc || g.conc)];
 
     const tp = {
       lift, pct, T, segs, rom, arcRom, vMean, vMax: vMean, Tc, Te, dip: 0, stickU: cg ? (cg.t0 + 0.38 * cg.d) / T : 0.5, concU, primaryConcU: concU,
@@ -3570,7 +3385,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         const g = this.seg(u);
         const sl = clamp((tt - g.t0) / Math.max(1e-6, g.d), 0, 1);
         const base = {
-          t: tt, T, pct, phase: g.label || g.phase, phaseId: g.id || g.phase,
+          t: tt, T, pct, sl, phase: g.label || g.phase, phaseId: g.id || g.phase,
           ramp: 1, dir: 0, v: 0, conc: false, rfe: !!g.rfe, ballistic: !!g.ballistic,
         };
         if (g.hold) {
@@ -3643,8 +3458,9 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     // central-difference window so sharp profile corners at s=0/1 don't create fake >1g impulse spikes.
     const dt = (g.mapBy === 'param' && !ballistic) ? Math.min(0.06, g.d * 0.22) : 0.03;
     let tc = uc * tp.T;
-    if (!g.hold) tc = clamp(tc, g.t0 + Math.min(dt, g.d / 2), g.t0 + g.d - Math.min(dt, g.d / 2));
-    const h = g.hold ? 0 : Math.min(dt, g.d / 2);
+    const h = g.hold ? 0 : Math.min(dt, g.d * 0.49);
+    const pad = g.hold ? 0 : Math.min(h + 1e-4, g.d * 0.499);
+    if (!g.hold) tc = clamp(tc, g.t0 + pad, g.t0 + g.d - pad);
     const P = [tc - h, uc * tp.T, tc + h].map((tt, i) => {
       const tl = tp.at(i === 1 ? uc : tt / tp.T);
       return { tl, pose: i === 1 || h ? solvePoseDispatch(body, lift, t, tl, load) : null };
@@ -3974,13 +3790,27 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     return { est: Math.max(minEst, est), peak, lim };
   }
 
-  // Abdominal bracing co-contraction driven purely by lumbar moment (zero lift checks!)
+  // Whole-body Valsalva / IAP trunk bracing driven purely by RNE spinal moment, axial/shear trunk load,
+  // and shoulder-girdle force transmission into the core (Cholewicki & McGill 1996; Hackett & Chow 2013; zero lift checks!)
   function braceLevel(res, pose, caps) {
     const j = res.joints;
-    if (!j.lumbar || !j.lumbar.active) return 0.05;
+    const mass = (caps && caps.body && caps.body.mass) || 80;
+    const bw = mass * G;
     const kb = (caps.k && caps.k.back) || 1;
-    const rel = clamp(Math.abs(j.lumbar.M) / Math.max(1, caps.lumbarBase * kb), 0, 1.2);
-    return clamp(0.05 + 0.22 * rel, 0, 0.3);
+    const lumM = j.lumbar && j.lumbar.active ? Math.abs(j.lumbar.M) : 0;
+    const tlM = j.thoracolumbar && j.thoracolumbar.active ? Math.abs(j.thoracolumbar.M) : 0;
+    const relM = clamp(Math.max(lumM, tlM * 0.9) / Math.max(1, caps.lumbarBase * kb), 0, 1.25);
+
+    const spineF = Math.max(
+      (j.lumbar && j.lumbar.F) || 0,
+      (j.thoracolumbar && j.thoracolumbar.F) || 0
+    );
+    const relAx = clamp((spineF - 0.48 * bw) / (1.65 * bw), 0, 1.15);
+
+    const girdF = Math.max((j.scap && j.scap.F) || 0, (j.shoulder && j.shoulder.F) || 0);
+    const relGird = clamp((girdF - 0.12 * bw) / (0.85 * bw), 0, 1.15);
+
+    return clamp(0.06 + 0.22 * relM + 0.14 * relAx + 0.14 * relGird, 0.05, 0.44);
   }
 
   // ============================================================================
@@ -4056,7 +3886,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   // ============================================================================
   function classifyRep(samples, body) {
     const movers = new Set(), twoJoint = new Set(), stabilizers = new Set();
-    const dLNet = {}, dLGross = {}, peakA = {}, jointCnt = {};
+    const dLNet = {}, dLGross = {}, peakA = {}, peakDrive = {}, driveWork = {}, jointCnt = {};
     if (!samples || samples.length < 2) return { movers, twoJoint, stabilizers, excursionNet: dLNet };
 
     // Use primary concentric frames if present, otherwise all non-hold moving frames
@@ -4064,12 +3894,35 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     if (span.length < 2) span = samples.filter((f) => f.tl && f.tl.dir !== 0);
     if (span.length < 2) span = samples;
 
+    const driveOf = (f, id) => {
+      const ad = f && f.res && f.res.so && f.res.so.aDrive;
+      if (ad) return ad[id] || 0;
+      const act = f && (f.a || f.act);
+      return (act && act[id]) || 0;
+    };
+    const forceDriveOf = (f, id) => {
+      const fd = f && f.res && f.res.so && f.res.so.FDrive;
+      if (fd) return fd[id] || 0;
+      const ff = f && f.res && f.res.so && f.res.so.F;
+      if (ff) return ff[id] || 0;
+      return driveOf(f, id) * 400;
+    };
+
     for (const f of samples) {
       const act = f.a || f.act;
       if (!act) continue;
       for (const id in act) {
         if (id === '__so') continue;
         if (act[id] > (peakA[id] || 0)) peakA[id] = act[id];
+      }
+    }
+    for (const f of span) {
+      const act = f.a || f.act;
+      if (!act) continue;
+      for (const id in act) {
+        if (id === '__so') continue;
+        const d = driveOf(f, id);
+        if (d > (peakDrive[id] || 0)) peakDrive[id] = d;
       }
     }
 
@@ -4080,27 +3933,36 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       const parts = ex.__parts || {};
       for (const id in ex) {
         if (id === '__parts') continue;
-        dLNet[id] = (dLNet[id] || 0) + ex[id];
+        const dL = ex[id];
+        dLNet[id] = (dLNet[id] || 0) + dL;
+        const fMid = 0.5 * (forceDriveOf(a, id) + forceDriveOf(b, id));
+        driveWork[id] = (driveWork[id] || 0) + fMid * (-dL);
         if (parts[id]) {
           let g = 0, jc = 0;
           for (const d of parts[id]) { g += Math.abs(d); if (Math.abs(d) > 1e-4) jc++; }
           dLGross[id] = (dLGross[id] || 0) + g;
           jointCnt[id] = Math.max(jointCnt[id] || 0, jc);
         } else {
-          dLGross[id] = (dLGross[id] || 0) + Math.abs(ex[id]);
+          dLGross[id] = (dLGross[id] || 0) + Math.abs(dL);
         }
       }
     }
 
+    let maxWork = 1e-6;
+    for (const id in driveWork) if (driveWork[id] > maxWork) maxWork = driveWork[id];
+
     const ids = new Set([...Object.keys(peakA), ...Object.keys(dLNet)]);
     for (const id of ids) {
       const pk = peakA[id] || 0;
+      const pkDrv = peakDrive[id] || 0;
+      const shorten = -(dLNet[id] || 0);
       const net = Math.abs(dLNet[id] || 0);
       const gross = dLGross[id] || 0;
+      const w = driveWork[id] || 0;
       const isTwoJoint = (jointCnt[id] || 0) >= 2 && gross >= 0.014 && net / Math.max(1e-6, gross) < 0.45;
       if (isTwoJoint && pk >= 0.08) {
         twoJoint.add(id);
-      } else if (pk >= 0.10 && net >= 0.010) {
+      } else if (pk >= 0.10 && pkDrv >= 0.09 && shorten >= 0.0055 && w >= Math.max(0.75, maxWork * 0.055)) {
         movers.add(id);
       } else if (pk >= 0.08) {
         stabilizers.add(id);
@@ -4365,18 +4227,29 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const bl = BARPOS[t.bar] || BARPOS.high, sc = bd.segScale(body, 'thorax');
     const barLocal = [bl[0] * sc[0], bl[1] * sc[1], 0];
     const front = t.bar === 'front', low = t.bar === 'low';
-    const gird = front ? { retract: rad(-9), elevate: rad(9) } : { retract: rad(low ? 11 : 7), elevate: rad(3) };
-    const poleL = front ? [0.95, -0.08, 0.28] : low ? [-0.95, -0.55, 0.12] : [-0.25, -1, 0.18];
+    const isAsc = !!(o.asc || o.conc);
+    const loadKg = o.load || 0;
+    const loadInt = clamp(loadKg / Math.max(50, body.mass * 1.4), 0.35, 1.30);
+    // Whole-body shelf clamping & bracing surge as depth builds and driving out of the hole
+    const braceWave = clamp(0.28 + 0.72 * p + (isAsc ? 0.24 * Math.sin(Math.PI * clamp(p, 0, 1)) : 0), 0, 1.18) * (0.65 + 0.35 * loadInt);
+    const gird = front
+      ? { retract: rad(-9) - rad(2.0) * braceWave, elevate: rad(9) + rad(3.2) * braceWave }
+      : { retract: rad(low ? 11 : 7) + rad(3.0) * braceWave, elevate: rad(3) - rad(2.2) * braceWave };
+    const poleL = front
+      ? [0.95, -0.08 + 0.14 * braceWave, 0.28]
+      : low
+        ? [-0.95 + 0.20 * braceWave, -0.55 - 0.14 * braceWave, 0.12]
+        : [-0.25 + 0.20 * braceWave, -1.0, 0.18 - 0.03 * braceWave];
     const gripH = (t.grip * s) / 2;
     const lim = rad(t.hipROM || 128);
-    const loadKg = o.load || 0;
     const bx = BEND.x(o.pct), bendL = BEND.squatL * bx * smooth(0.4, 1, p), bendT = BEND.squatT * bx * smooth(0.3, 1, p);
+    const gazeLead = isAsc ? rad(3.5) * Math.sin(Math.PI * clamp(p, 0, 1)) : 0;
 
     const build = (phi) => {
       const flex0 = Math.acos(clamp(-(Math.sin(phi) * fdir[0] + Math.cos(phi) * fdir[1]), -1, 1));
       const lum = clamp((flex0 - lim) * 0.8, 0, rad(26)) + rad(t.round || 0) * p + bendL;
       const f = bd.trunk(body, M.rotZ(-(phi - lum)), [hx, hy, 0], {
-        lumbar: lum, thoracic: bendT, neck: 0.55 * phi, retract: gird.retract, elevate: gird.elevate,
+        lumbar: lum, thoracic: bendT, neck: 0.55 * phi + gazeLead, retract: gird.retract, elevate: gird.elevate,
       });
       const bar = toW(f.thorax, barLocal);
       const J = { S: {}, E: {}, W: {}, G: {}, H: {}, K: {}, A: {} };
@@ -4398,7 +4271,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         J.A[sd] = [xA, aY, (sg * stance) / 2];
       }
       bd.limbFrames(f, J, { yaw: psi, pitch }, { trap: false });
-      const clampMag = low ? 0.08 : front ? 0.075 : 0.06;
+      const clampBase = low ? 0.13 : front ? 0.11 : 0.11;
+      const clampMag = clampBase * (0.65 + 0.55 * braceWave);
       const clampDir = front ? [0.22, -0.97, 0] : low ? [-0.30, 0.95, 0] : [-0.15, 0.99, 0];
       return {
         lift: 'squat',
@@ -4505,45 +4379,94 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     incline: { name: 'Incline 30°',       grip: 0.60, tuck: 36, arch: 0.15, incline: 30, retract: 0.90, legDrive: 0.45 },
   };
 
-  function solveBench(body, t, p) {
+  function solveBench(body, t, p, o) {
+    o = o || {};
     const bd = B(), s = body.s, h = BENCH_H_VAL(), barR = BAR_R_VAL();
     const beta = rad(t.incline || 0), arch = t.arch || 0;
     const legDrive = t.legDrive != null ? clamp(t.legDrive, 0, 1) : (t.feetUp ? 0 : arch);
     const feetUp = !!t.feetUp && legDrive <= 0.02;
-    const eps = rad(19) * arch * (1 - 0.5 * smooth(0, rad(30), beta)), epsP = rad(11) * arch;
-    const aT = Math.PI / 2 - beta + eps, aP = Math.PI / 2 - 0.85 * beta - epsP;
-    const Rt = M.rotZ(aT), Rp = M.rotZ(aP);
+
+    const pc = clamp(p, 0, 1), d = 1 - pc;
+    const isPress = !!(o.conc || o.asc);
+    const loadInt = clamp((o.load || 80) / Math.max(45, body.mass * 1.1), 0.45, 1.30);
+    const pauseCoil = o.phaseId === 'pause' && o.sl != null ? 0.14 * Math.sin(Math.PI * clamp(o.sl, 0, 1)) : 0;
+    const pressSurge = isPress ? 0.34 * (4 * pc * (1 - pc) * (1.15 - 0.30 * pc)) : 0;
+    const driveWave = clamp((0.28 + 0.64 * (d * (1.15 - 0.15 * d)) + pressSurge + pauseCoil) * (0.78 + 0.22 * loadInt), 0, 1.22);
+    const driveActive = feetUp ? 0 : clamp(legDrive * driveWave, 0, 1.18);
+    const driveBase = feetUp ? 0 : 0.28 * legDrive * (0.78 + 0.22 * loadInt);
+    const driveDelta = Math.max(0, driveActive - driveBase);
+
     const scT = bd.segScale(body, 'thorax');
     const cb = [-0.098 * s * body.girth, 0.2 * scT[1], 0];
+    const gl = [-0.118 * s * body.girth, 0.0, 0];
     const pivot = 0.42 * s * body.ts;
     const cx = 0, cy = h + (pivot - cx) * Math.tan(beta);
-    const pT = V.sub([cx, cy, 0], M.ap(Rt, cb));
-    const f = { thorax: { R: Rt, p: pT } };
-    const gl = [-0.118 * s * body.girth, 0.0, 0];
-    const pPy = h - M.ap(Rp, gl)[1];
-    const LSr = M.ap(Rp, body.LS);
     const Llum = Math.hypot(body.TL[0], body.TL[1]);
+    const retRad = rad(14) * (t.retract == null ? 1 : t.retract);
+
+    // 1. Lockout baseline geometry (fixes planted foot floor anchors & lockout bar target Q)
+    const eps0 = rad(19) * arch * (1 - 0.5 * smooth(0, rad(30), beta));
+    const epsP0 = rad(11) * arch;
+    const Rt0 = M.rotZ(Math.PI / 2 - beta + eps0);
+    const Rp0 = M.rotZ(Math.PI / 2 - 0.85 * beta - epsP0);
+    const pT0 = V.sub([cx, cy, 0], M.ap(Rt0, cb));
+    const pPy0 = h - M.ap(Rp0, gl)[1];
+    const LSr0 = M.ap(Rp0, body.LS);
+    const dyL0 = pT0[1] - (pPy0 + LSr0[1]);
+    const pPx0 = pT0[0] + Math.sqrt(Math.max(0, Llum * Llum - dyL0 * dyL0)) - LSr0[0];
+    const f0 = { thorax: { R: Rt0, p: pT0 } };
+    bd.girdle(f0, body, { neck: -eps0 * 0.9, retract: retRad, elevate: rad(-4) });
+    const S_lock = bd.ghWorld(f0, body, 'R');
+
+    // 2. Live whole-body leg-drive bridge (planted feet extend knees & hips -> cephalad thrust + arched ribcage bridge)
+    const archGain = (0.38 + 0.62 * arch) * (1 - 0.40 * smooth(0, rad(30), beta));
+    const eps = feetUp
+      ? Math.max(0, eps0 - rad(1.6) * d)
+      : eps0 + rad(3.4) * driveDelta * archGain;
+    const epsP = feetUp
+      ? epsP0
+      : epsP0 + rad(4.2) * driveDelta * (0.35 + 0.65 * arch);
+    const aT = Math.PI / 2 - beta + eps, aP = Math.PI / 2 - 0.85 * beta - epsP;
+    const Rt = M.rotZ(aT), Rp = M.rotZ(aP);
+    // Horizontal leg drive shears the upper-back/pad contact cephalad (-X toward head of bench)
+    const cephaladShift = feetUp ? 0 : -0.027 * s * driveDelta * Math.cos(beta);
+    const cxDyn = cx + cephaladShift;
+    const cyDyn = h + (pivot - cxDyn) * Math.tan(beta);
+    const pT = V.sub([cxDyn, cyDyn, 0], M.ap(Rt, cb));
+    const f = { thorax: { R: Rt, p: pT } };
+    // Glutes graze pad legally while cephalad leg thrust bows the lumbar/thoracic arch
+    const pPy = h - M.ap(Rp, gl)[1] + 0.012 * s * driveDelta;
+    const LSr = M.ap(Rp, body.LS);
+    const LlumEff = Llum * (1 - 0.058 * driveDelta);
     const dyL = pT[1] - (pPy + LSr[1]);
-    const pPx = pT[0] + Math.sqrt(Math.max(0, Llum * Llum - dyL * dyL)) - LSr[0];
+    const pPx = pT[0] + Math.sqrt(Math.max(0, LlumEff * LlumEff - dyL * dyL)) - LSr[0];
     f.pelvis = { R: Rp, p: [pPx, pPy, 0] };
     const LSw = toW(f.pelvis, body.LS);
     const thw = Math.atan2(pT[1] - LSw[1], pT[0] - LSw[0]) - Math.atan2(body.TL[1], body.TL[0]);
     f.lumbar = { R: M.rotZ(thw), p: LSw };
-    const retRad = rad(14) * (t.retract == null ? 1 : t.retract);
-    bd.girdle(f, body, { neck: -eps * 0.9, retract: retRad, elevate: rad(-4) });
+
+    const retDyn = clamp(retRad + rad(0.8) * driveDelta - rad(2.6) * smooth(0.76, 1.0, pc), 0, rad(15.5));
+    const elevDyn = rad(-4) - rad(2.2) * driveDelta + rad(2.4) * smooth(0.78, 1.0, pc);
+    const neckDyn = -eps * 0.9 + rad(2.6) * driveDelta;
+    bd.girdle(f, body, { neck: neckDyn, retract: retDyn, elevate: elevDyn });
 
     const J = { S: {}, E: {}, W: {}, G: {}, H: {}, K: {}, A: {} };
-    const S0 = bd.ghWorld(f, body, 'R');
     const tuck = rad(t.tuck);
     const touchOff = (0.05 + 0.2 * Math.cos(tuck)) * s * 0.5 * (body.hs + body.fas) * (1 - 0.45 * smooth(0, rad(35), beta));
     const yl = body.GH[1] - touchOff;
     const touchL = [(bd.chestX(yl / scT[1]) + 0.004) * s * body.girth + barR, yl, 0];
     const T = toW(f.thorax, touchL);
     const Larm = body.Lh + body.Lfa + body.Lgrip, gripH = (t.grip * s) / 2;
-    const dzA = gripH - S0[2];
-    const Q = [S0[0] + 0.012 * s, S0[1] + Math.sqrt(Math.max(1e-6, Larm * Larm - dzA * dzA)) * 0.997];
-    const by = T[1] + (Q[1] - T[1]) * p;
-    const bx = Q[0] + (T[0] - Q[0]) * Math.pow(1 - p, 1.7);
+    const dzA = gripH - S_lock[2];
+    const Q = [S_lock[0] + 0.012 * s, S_lock[1] + Math.sqrt(Math.max(1e-6, Larm * Larm - dzA * dzA)) * 0.997];
+    const by = T[1] + (Q[1] - T[1]) * pc;
+    const bx = Q[0] + (T[0] - Q[0]) * Math.pow(1 - pc, 1.7);
+
+    // Heel drive mechanics: tucked feet press heels downward toward floor as leg drive surges
+    const heelHover = feetUp ? 0 : 0.030 * s * (0.35 + 0.65 * arch) * (1 - 0.85 * clamp(driveDelta / 0.58, 0, 1));
+    const footPitch = feetUp ? 0 : Math.asin(clamp(heelHover / (0.19 * s), 0, 0.36));
+    const ankleY = body.ankleH + heelHover * 0.74;
+    const larsenBrace = feetUp ? (0.65 * d + pressSurge * 1.15) : 0;
 
     const benchElbow = bd.solveBenchElbow || LAB.solveBenchElbow;
     for (const sd of ['R', 'L']) {
@@ -4561,20 +4484,22 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       J.E[sd] = E; J.G[sd] = tgt; J.W[sd] = bd.wristOf(body, E, tgt);
       J.H[sd] = toW(f.pelvis, [0, 0, sg * body.hipHalf]);
       if (feetUp) {
-        // Larsen press: legs extended straight out past the end of the bench, suspended in mid-air (zero floor contact)
-        const dirF = V.norm([1.0, -0.04, sg * 0.06]);
-        const dirS = V.norm([0.98, -0.20, sg * -0.02]);
+        // Larsen press: suspended legs actively counter-brace via core & hip flexors as bar load shifts
+        const dirF = V.norm([1.0, -0.045 + 0.042 * larsenBrace, sg * 0.06]);
+        const dirS = V.norm([0.98, -0.20 + 0.065 * larsenBrace, sg * -0.02]);
         J.K[sd] = V.addm(J.H[sd], dirF, body.Lf);
         J.A[sd] = V.addm(J.K[sd], dirS, body.Ls);
       } else {
-        let A = [J.H[sd][0] + (0.37 - 0.2 * arch) * s, body.ankleH, sg * 0.3 * s];
-        const dm = body.Lf + body.Ls - 0.02, dA = V.dist(J.H[sd], A);
+        // Fixed floor foot anchor (rooted to pPx0 so cephalad pelvic thrust visibly extends knees & hips!)
+        let A = [pPx0 + (0.37 - 0.2 * arch) * s, ankleY, sg * 0.3 * s];
+        const dm = body.Lf + body.Ls - 0.015, dA = V.dist(J.H[sd], A);
         if (dA > dm) { A = V.addm(J.H[sd], V.sub(A, J.H[sd]), dm / dA); A[1] = Math.max(A[1], body.ankleH); }
         J.A[sd] = A;
-        J.K[sd] = ik2(J.H[sd], A, body.Lf, body.Ls, [0.3, 1, 0.35 * sg]).mid;
+        J.K[sd] = ik2(J.H[sd], A, body.Lf, body.Ls, [0.3, 1, (0.35 + 0.06 * driveDelta) * sg]).mid;
       }
     }
-    bd.limbFrames(f, J, feetUp ? { yaw: rad(8), pitch: 0, ankleAngle: rad(18) } : { yaw: rad(16), pitch: 0 }, { trap: false });
+    const larsenAnkle = rad(18) - rad(4) * larsenBrace;
+    bd.limbFrames(f, J, feetUp ? { yaw: rad(8), pitch: 0, ankleAngle: larsenAnkle } : { yaw: rad(16), pitch: footPitch }, { trap: false });
     const elbowDrop = J.S.R[1] - J.E.R[1];
 
     // Oriented bench pads & frame (exact flat + inclined geometry for both WebGL2 and Canvas 2D)
@@ -4618,8 +4543,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     ];
     if (!feetUp) {
       supports.push(
-        { id: 'footR', kind: 'floor_foot', seg: 'footR', p: J.A.R, normal: [0, 1, 0], share: 0.5, yaw: rad(16), heel: body.heel, toe: body.toe, legDrive },
-        { id: 'footL', kind: 'floor_foot', seg: 'footL', p: J.A.L, normal: [0, 1, 0], share: 0.5, yaw: -rad(16), heel: body.heel, toe: body.toe, legDrive }
+        { id: 'footR', kind: 'floor_foot', seg: 'footR', p: J.A.R, normal: [0, 1, 0], share: 0.5, yaw: rad(16), heel: body.heel, toe: body.toe, legDrive: driveActive },
+        { id: 'footL', kind: 'floor_foot', seg: 'footL', p: J.A.L, normal: [0, 1, 0], share: 0.5, yaw: -rad(16), heel: body.heel, toe: body.toe, legDrive: driveActive }
       );
     }
 
@@ -4630,7 +4555,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       tech: t,
       loadPoint: { p: [bx, by, 0], onFloor: false },
       bar: { p: [bx, by, 0], onBody: true, hands: true },
-      feet: feetUp ? { yaw: rad(8), pitch: 0, stance: 2 * (body.hipHalf + 0.03 * s), ankleAngle: rad(18) } : { yaw: rad(16), pitch: 0, stance: 0.6 * s },
+      feet: feetUp ? { yaw: rad(8), pitch: 0, stance: 2 * (body.hipHalf + 0.03 * s), ankleAngle: larsenAnkle } : { yaw: rad(16), pitch: footPitch, stance: 0.6 * s },
       bench: { h, beta, pivot, cx },
       externalLoads: [
         { id: 'barR', kind: 'gravity_mass', seg: 'handR', p: J.G.R, massShare: 0.5, gripMode: 'press', rigidBar: rigidCfg('barL'), label: 'Bar' },
@@ -4640,7 +4565,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       internalContacts: [],
       equipment: equip,
       shadows: [{ p: [0.25, 0, 0], rx: 0.95, rz: 0.5, alpha: 0.42 }],
-      meta: { touch: T, lock: Q, elbowDrop, rom: Q[1] - T[1], gripBAW: (t.grip * s) / body.baw, retract: retRad, elevate: rad(-4), arch, incline: t.incline || 0, legDrive, feetUp },
+      meta: { touch: T, lock: Q, elbowDrop, rom: Q[1] - T[1], gripBAW: (t.grip * s) / body.baw, retract: retDyn, elevate: elevDyn, arch: clamp(arch + 0.18 * driveDelta, 0, 1.15), incline: t.incline || 0, legDrive: driveActive, feetUp },
     };
   }
 
@@ -4740,10 +4665,17 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const s = body.s, psi = rad(t.toeOut), stance = t.stance * s;
     const aY = body.ankleH, xA = -body.mid * Math.cos(psi);
     const xB0 = (t.drift || 0) + (o.xTrap || 0);
+    const rdl = t.style === 'rdl', trap = t.style === 'trap';
+    // Whole-body slack pull ("Taking the slack": ramp 0 -> 1 before liftoff wedges hips down & packs lats)
+    const slack = (!rdl && p <= 1e-4 && o.ramp != null) ? clamp(o.ramp, 0, 1) : 1;
+    const lockW = rdl ? smooth(0.35, 0.0, p) : smooth(0.68, 1.0, p);
     const bx = BEND.x(o.pct);
-    const lum = rad(t.round || 0) + BEND.deadL * bx * (1 - smooth(0.55, 0.85, p));
-    const thor = rad((t.round || 0) * 0.5) + BEND.deadT * bx * (1 - smooth(0.85, 1, p));
-    const gird = { retract: rad(-7), elevate: rad(-6) };
+    const lum = rad(t.round || 0) + rad(2.6) * (1 - slack) + BEND.deadL * bx * (1 - smooth(0.55, 0.85, p));
+    const thor = rad((t.round || 0) * 0.5) + rad(3.0) * (1 - slack) + BEND.deadT * bx * (1 - smooth(0.85, 1, p));
+    const gird = {
+      retract: lerp(lerp(rad(-11), rad(-6), slack), rad(3.5), lockW),
+      elevate: lerp(lerp(rad(-1.5), rad(-6.5), slack), rad(-2.5), lockW),
+    };
     const tv = trunkVec(body, { lumbar: lum, thoracic: thor, retract: gird.retract, elevate: gird.elevate });
     const Ltr = Math.hypot(tv[0], tv[1]), ang0 = Math.atan2(tv[0], tv[1]);
     const Larm = body.Lh + body.Lfa + body.Lgrip;
@@ -4752,13 +4684,16 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const dzL = stance / 2 - body.hipHalf, Lleg = body.Ls + body.Lf;
     const legSag = Math.sqrt(Lleg * Lleg - dzL * dzL);
     const thSL = rad(-1.5), phiL = rad(-2);
+    // Lockout reference uses locked girdle so h1 stays invariant across slack/pull
+    const tvLock = trunkVec(body, { lumbar: rad(t.round || 0), thoracic: rad((t.round || 0) * 0.5), retract: rad(3.5), elevate: rad(-2.5) });
+    const LtrLock = Math.hypot(tvLock[0], tvLock[1]), angLock = Math.atan2(tvLock[0], tvLock[1]);
+    const LaLock = Math.sqrt(Math.max(1e-6, Larm * Larm - (gripH - tvLock[2]) * (gripH - tvLock[2])));
     const HL = [xA + legSag * Math.sin(thSL), aY + legSag * Math.cos(thSL)];
-    const SL = [HL[0] + Ltr * Math.sin(phiL + ang0), HL[1] + Ltr * Math.cos(phiL + ang0)];
-    const rdl = t.style === 'rdl', trap = t.style === 'trap';
+    const SL = [HL[0] + LtrLock * Math.sin(phiL + angLock), HL[1] + LtrLock * Math.cos(phiL + angLock)];
     const xBL = trap ? xB0 : Math.max(xB0, HL[0] + 0.092 * s * body.girth);
     const dxl = xBL - SL[0];
-    const h1 = SL[1] - Math.sqrt(Math.max(1e-6, La * La - dxl * dxl));
-    const dLock = Math.asin(clamp(-dxl / La, -1, 1));
+    const h1 = SL[1] - Math.sqrt(Math.max(1e-6, LaLock * LaLock - dxl * dxl));
+    const dLock = Math.asin(clamp(-dxl / LaLock, -1, 1));
     const h0 = PLATE_R_VAL() + (t.startH || 0);
     let H, K, S, hBar, xB, thS, kzo, wS;
     const kneeAt = (thSv, kz) => {
@@ -4786,13 +4721,14 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       hBar = h0 + (h1 - h0) * p;
       xB = lerp(xB0, xBL, smooth(0.55, 1, p));
       const kneeY = aY + body.Ls;
-      const thS0 = rad(t.shank0) * (1 + 0.5 * (t.hipsLow || 0));
+      // Taking the slack wedges shins forward (+4.2 deg) and drops hips into tension against the bar
+      const thS0 = rad(t.shank0) * (1 + 0.5 * (t.hipsLow || 0)) - rad(4.2) * (1 - slack);
       const ws = t.style === 'conv' ? smooth(h0, Math.max(h0 + 0.05, kneeY + 0.02), hBar) : smooth(0, 0.85, p);
       wS = smooth(0.62, 1, p);
       thS = thS0 * (1 - ws) + thSL * wS;
       kzo = body.Ls * Math.sin(Math.max(0, thS)) * Math.sin(psi) * (1 - wS) + kzStraight * wS;
       K = kneeAt(thS, kzo);
-      const d0 = rad(t.delta0) - rad(4) * (t.hipsLow || 0);
+      const d0 = rad(t.delta0) - rad(4) * (t.hipsLow || 0) + rad(2.2) * (1 - slack);
       const dl = lerp(d0, dLock, smooth(0.12, 1, p));
       S = [xB + La * Math.sin(dl), hBar + La * Math.cos(dl)];
       const dz = K[2] - body.hipHalf, r = Math.sqrt(Math.max(1e-6, body.Lf * body.Lf - dz * dz));
@@ -4806,7 +4742,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
     const phiP = Math.atan2(S[0] - H[0], S[1] - H[1]) - ang0;
     const f = bd.trunk(body, M.rotZ(-phiP), [H[0], H[1], 0], {
-      lumbar: lum, thoracic: thor, neck: 0.5 * (phiP + lum), retract: gird.retract, elevate: gird.elevate,
+      lumbar: lum, thoracic: thor, neck: 0.5 * (phiP + lum) - rad(2.5) * (1 - slack), retract: gird.retract, elevate: gird.elevate,
     });
     const J = { S: {}, E: {}, W: {}, G: {}, H: {}, K: {}, A: {} };
     for (const sd of ['R', 'L']) {
@@ -4936,14 +4872,18 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   const FACE_DEF = [[0.112, 0.03], [0.128, 0.065], [0.13, 0.1], [0.152, 0.135], [0.142, 0.17], [0.137, 0.205], [0.105, 0.25], [0.06, 0.275]];
   const BACK_DEF = [[-0.03, 0.03], [-0.045, 0.09], [-0.058, 0.14], [-0.054, 0.18], [-0.035, 0.235], [0.0, 0.265]];
 
-  function ohpBuild(body, t, lean, sway, elev, bar, flare, through) {
+  function ohpBuild(body, t, lean, sway, elev, bar, flare, through, legLock) {
     const bd = B(), s = body.s, psi = rad(10), stance = 0.3 * s, aY = body.ankleH, xA = -body.mid * Math.cos(psi);
-    const lb = rad(lean), dzL = stance / 2 - body.hipHalf, Lleg = (body.Ls + body.Lf) * 0.996;
-    const hx = xA + 0.02 * s + sway, dx = hx - xA;
+    const lk = legLock == null ? 1 : clamp(legLock, 0, 1);
+    const lb = rad(lean), dzL = stance / 2 - body.hipHalf;
+    // Lower-body pillar lock: athletic rack absorption (lk=0, ~7.5 deg knee bend) -> locked quad/glute pillar (lk=1)
+    const Lleg = (body.Ls + body.Lf) * lerp(0.9925, 0.9990, lk);
+    const hx = xA + (0.020 - 0.003 * lk) * s + sway, dx = hx - xA;
     const hy = aY + Math.sqrt(Math.max(1e-6, Lleg * Lleg - dx * dx - dzL * dzL));
-    const retRad = t.btn ? rad(9) : rad(-3);
-    const f = bd.trunk(body, M.rotZ(0.35 * lb), [hx, hy, 0], {
-      lumbar: -0.55 * lb, thoracic: -0.1 * lb, neck: lb * 0.85 - rad(9) * through,
+    const retRad = t.btn ? rad(9) : rad(-3) + rad(2.5) * through;
+    const pelvBrace = rad(1.6) * lk; // active posterior pelvic glute-tuck resisting lumbar hyperextension
+    const f = bd.trunk(body, M.rotZ(0.35 * lb + pelvBrace), [hx, hy, 0], {
+      lumbar: -0.55 * lb - pelvBrace, thoracic: -0.1 * lb, neck: lb * 0.85 - rad(9) * through,
       retract: retRad, elevate: elev,
     });
     const J = { S: {}, E: {}, W: {}, G: {}, H: {}, K: {}, A: {} };
@@ -4984,13 +4924,13 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       equipment: [
         { type: 'barbell', p: barPos, supportHalfWidth: gripH, plateStyle: 'calibrated', onFloor: false, ghostPlates: true },
       ],
-      meta: { phi: -lb, lum: -0.55 * lb, thor: -0.1 * lb, lean, sway, retract: retRad, elevate: elev },
+      meta: { phi: -lb, lum: -0.55 * lb - pelvBrace, thor: -0.1 * lb, lean, sway, retract: retRad, elevate: elev, legLock: lk },
     };
   }
 
-  function ohpBalance(body, t, lean, elev, bar, flare, through, load) {
+  function ohpBalance(body, t, lean, elev, bar, flare, through, load, legLock) {
     const bd = B();
-    return bisect((x) => bd.comX(ohpBuild(body, t, lean, x, elev, bar, flare, through), body, load), -0.16, 0.2, 14);
+    return bisect((x) => bd.comX(ohpBuild(body, t, lean, x, elev, bar, flare, through, legLock), body, load), -0.22, 0.24, 14);
   }
 
   const ohpCache = new Map();
@@ -5003,26 +4943,26 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const atRack = (lean) => {
       let bar = [0, 1.4, 0];
       for (let k = 0; k < 3; k++) {
-        const sw = ohpBalance(body, t, lean, rad(4), bar, t.flare, 0, load);
-        const f = ohpBuild(body, t, lean, sw, rad(4), bar, t.flare, 0);
+        const sw = ohpBalance(body, t, lean, rad(4), bar, t.flare, 0, load, 0);
+        const f = ohpBuild(body, t, lean, sw, rad(4), bar, t.flare, 0, 0);
         bar = toW(f.frames.thorax, rackL);
       }
       return bar;
     };
-    const lean0 = bisect((ln) => atRack(ln)[0], -25, 30, 12);
+    const lean0 = bisect((ln) => atRack(ln)[0], -36, 32, 14);
     const bar0 = atRack(lean0);
     const elev1 = rad(t.btn ? 20 : 24);
     const lockAt = (lean) => {
       let bar = [0, 2.1, 0], f = null;
       for (let k = 0; k < 3; k++) {
-        const sw = ohpBalance(body, t, lean, elev1, bar, t.flare, 1, load);
-        f = ohpBuild(body, t, lean, sw, elev1, bar, t.flare, 1);
+        const sw = ohpBalance(body, t, lean, elev1, bar, t.flare, 1, load, 1);
+        f = ohpBuild(body, t, lean, sw, elev1, bar, t.flare, 1, 1);
         const S = f.J.S.R, dz = (t.grip * s) / 2 - S[2], L = body.Lh + body.Lfa + body.Lgrip;
         bar = [0, S[1] + Math.sqrt(Math.max(1e-6, L * L - dz * dz - S[0] * S[0])) * 0.996, 0];
       }
       return { bar, S: f.J.S.R };
     };
-    const lean1 = bisect((ln) => lockAt(ln).S[0], -15, 25, 12);
+    const lean1 = bisect((ln) => lockAt(ln).S[0], -22, 28, 14);
     e = { lean0, lean1, bar0, bar1: lockAt(lean1).bar };
     if (ohpCache.size > 300) ohpCache.clear();
     ohpCache.set(key, e);
@@ -5030,20 +4970,25 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   }
 
   function solveOHP(body, t, p, o) {
+    o = o || {};
     const bd = B(), barR = BAR_R_VAL();
-    const load = (o && o.load) || 40, e = ohpEnds(body, t, load);
-    const g = smooth(0, 1, p);
-    const bump = Math.sin(Math.PI * clamp(p / 0.75, 0, 1));
-    const lean = lerp(e.lean0, e.lean1, smooth(0.35, 0.95, p)) + (t.lean || 0) * bump;
-    const elev = rad(4) + (rad(t.btn ? 20 : 24) - rad(4)) * smooth(0.15, 1, p);
-    const through = smooth(0.7, 1, p);
-    const flare = t.flare + ((t.btn ? 85 : 62) - t.flare) * smooth(0.2, 0.9, p);
+    const load = o.load || 40, e = ohpEnds(body, t, load);
+    const pc = clamp(p, 0, 1);
+    const isPress = !!(o.conc || o.asc);
+    // Quads & glutes root legs into a locked standing pillar through the press
+    const legLock = clamp(smooth(0.0, 0.85, pc) + (isPress ? 0.06 * Math.sin(Math.PI * pc) : 0), 0, 1);
+    const g = smooth(0, 1, pc);
+    const bump = Math.sin(Math.PI * clamp(pc / 0.75, 0, 1));
+    const lean = lerp(e.lean0, e.lean1, smooth(0.35, 0.95, pc)) + (t.lean || 0) * bump;
+    const elev = rad(4) + (rad(t.btn ? 20 : 24) - rad(4)) * smooth(0.15, 1, pc);
+    const through = smooth(0.7, 1, pc);
+    const flare = t.flare + ((t.btn ? 85 : 62) - t.flare) * smooth(0.2, 0.9, pc);
     const y = lerp(e.bar0[1], e.bar1[1], g);
     let bx = lerp(e.bar0[0], e.bar1[0], g), sw = 0, pose = null;
     const facePts = bd.FACE || FACE_DEF, backPts = bd.BACK || BACK_DEF;
     for (let k = 0; k < 3; k++) {
-      sw = ohpBalance(body, t, lean, elev, [bx, y, 0], flare, through, load);
-      pose = ohpBuild(body, t, lean, sw, elev, [bx, y, 0], flare, through);
+      sw = ohpBalance(body, t, lean, elev, [bx, y, 0], flare, through, load, legLock);
+      pose = ohpBuild(body, t, lean, sw, elev, [bx, y, 0], flare, through, legLock);
       const px = bd.profileX(pose.frames, body, t.btn ? backPts : facePts, y, !t.btn);
       const want = px == null ? 0 : t.btn ? Math.min(0, px - barR - 0.012) : Math.max(0, px + barR + 0.012);
       if (Math.abs(want - bx) < 0.002) break;
@@ -5053,10 +4998,10 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const d = Math.hypot(bx - S[0], y - S[1]), dmax = Math.sqrt(Math.max(1e-6, L * L - dz * dz)) * 0.998;
     if (d > dmax) {
       bx = S[0] + ((bx - S[0]) * dmax) / d;
-      pose = ohpBuild(body, t, lean, sw, elev, [bx, S[1] + ((y - S[1]) * dmax) / d, 0], flare, through);
+      pose = ohpBuild(body, t, lean, sw, elev, [bx, S[1] + ((y - S[1]) * dmax) / d, 0], flare, through, legLock);
     }
     pose.meta.elev = elev;
-    pose.meta.p = p;
+    pose.meta.p = pc;
     return pose;
   }
 
@@ -5134,27 +5079,20 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   function solveLegCurl(body, t, p, o) {
     o = o || {};
     const bd = B(), s = body.s, g = G_CONST();
+    const pc = clamp(p, 0, 1);
+    const isCurl = !!(o.conc || o.asc);
+    const loadInt = clamp((o.load || 40) / 70, 0.35, 1.30);
+    // Whole-body handle-pull & V-crest pelvic brace rise smoothly into peak hamstring squeeze
+    const curlBrace = clamp((0.20 + 0.80 * (pc * (1.18 - 0.18 * pc)) + (isCurl ? 0.18 * Math.sin(Math.PI * pc) : 0)) * (0.72 + 0.28 * loadInt), 0, 1.20);
+
     const hipDeg = clamp(t.hipAngle != null ? t.hipAngle : 24, 5, 42);
     const hipRad = rad(hipDeg);
     const torsoTilt = rad(clamp(hipDeg * 0.34, 3, 12));
     const thighSlope = Math.max(rad(2), hipRad - torsoTilt);
 
-    // V-bench crest under the anterior pelvis (ASIS)
+    // V-bench crest under the anterior pelvis (ASIS) — machine geometry stays 100% bolted stationary!
     const crestX = 0.04 * s;
     const crestY = 0.64 * s;
-
-    // Pelvis & trunk lying prone along torso pad (anterior = -Y, superior = +X, right = +Z)
-    const Rp = M.rotZ(-Math.PI / 2 - torsoTilt);
-    const asisOff = [0.105 * s * body.girth, 0, 0];
-    const pPelvis = V.sub([crestX, crestY, 0], M.ap(Rp, asisOff));
-    const f = bd.trunk(body, Rp, pPelvis, {
-      lumbar: rad(-3),
-      thoracic: rad(0),
-      neck: rad(20),
-      retract: rad(4),
-      elevate: rad(2),
-    });
-
     const torsoDir = [Math.cos(torsoTilt), -Math.sin(torsoTilt), 0];
     const padN_torso = [Math.sin(torsoTilt), Math.cos(torsoTilt), 0];
     const thighDir = [-Math.cos(thighSlope), -Math.sin(thighSlope), 0];
@@ -5168,13 +5106,36 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const handleY = chestEnd[1] - 0.16 * s;
     const handleZ = 0.22 * s;
 
+    // Human pelvis & trunk brace into V-crest & handles as biarticular hamstrings + passive rectus femoris pull
+    const bodyTilt = torsoTilt + rad(1.6) * curlBrace;
+    const Rp = M.rotZ(-Math.PI / 2 - bodyTilt);
+    const asisOff = [(0.105 - 0.005 * curlBrace) * s * body.girth, 0, 0];
+    const pPelvis = V.sub([crestX, crestY, 0], M.ap(Rp, asisOff));
+    const lumDyn = rad(-3) - rad(2.8) * curlBrace;
+    const retDyn = rad(3.5) + rad(4.8) * curlBrace;
+    const elevDyn = rad(2.0) - rad(3.8) * curlBrace;
+    const neckDyn = rad(19) + rad(3.6) * curlBrace;
+    const f = bd.trunk(body, Rp, pPelvis, {
+      lumbar: lumDyn,
+      thoracic: rad(-1.2) * curlBrace,
+      neck: neckDyn,
+      retract: retDyn,
+      elevate: elevDyn,
+    });
+
     const legZ = body.hipHalf + 0.015 * s;
     const dzLeg = legZ - body.hipHalf;
     const rFem = Math.sqrt(Math.max(1e-6, body.Lf * body.Lf - dzLeg * dzLeg));
 
+    // Reference stationary knee pivot for machine stanchions
+    const Rp0 = M.rotZ(-Math.PI / 2 - torsoTilt);
+    const pPelvis0 = V.sub([crestX, crestY, 0], M.ap(Rp0, [0.105 * s * body.girth, 0, 0]));
+    const H0R = toW({ R: Rp0, p: pPelvis0 }, [0, 0, body.hipHalf]);
+    const kneePivot = [H0R[0] + rFem * thighDir[0], H0R[1] + rFem * thighDir[1], 0];
+
     const kappa0 = rad(14);
     const kappa1 = rad(clamp(t.rom != null ? t.rom : 120, 75, 136));
-    const kappa = lerp(kappa0, kappa1, clamp(p, 0, 1));
+    const kappa = lerp(kappa0, kappa1, pc);
     const us = M.ap(M.rotZ(-kappa), thighDir); // shank direction K -> A
 
     const J = { S: {}, E: {}, W: {}, G: {}, H: {}, K: {}, A: {} };
@@ -5182,7 +5143,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       const sg = sideOf(sd);
       J.S[sd] = bd.ghWorld(f, body, sd);
       const tgt = [handleX, handleY, sg * handleZ];
-      const pole = [0.15, -1, 0.35 * sg];
+      const pole = [0.15 - 0.08 * curlBrace, -1, (0.35 - 0.06 * curlBrace) * sg];
       const ik = ik2(J.S[sd], tgt, body.Lh, body.Lfa + body.Lgrip, pole);
       (J.P = J.P || {})[sd] = pole;
       J.E[sd] = ik.mid;
@@ -5190,13 +5151,15 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       J.W[sd] = bd.wristOf(body, ik.mid, tgt);
 
       J.H[sd] = toW(f.pelvis, [0, 0, sg * body.hipHalf]);
-      J.K[sd] = [J.H[sd][0] + rFem * thighDir[0], J.H[sd][1] + rFem * thighDir[1], sg * legZ];
+      // Thighs stay firmly pinned along the thigh pad toward coaxial knee pivot
+      J.K[sd] = [kneePivot[0], kneePivot[1], sg * legZ];
       J.A[sd] = V.addm(J.K[sd], us, body.Ls);
     }
 
     const ankleMode = t.ankleMode || 0;
-    // + = plantarflexed (toes pointed), - = dorsiflexed (toes pulled), 0 = neutral
-    const ankleAngle = ankleMode > 0 ? rad(28) : ankleMode < 0 ? -rad(18) : 0;
+    // + = plantarflexed (toes pointed), - = dorsiflexed (toes pulled), 0 = neutral + subtle active curl tension
+    const ankleBase = ankleMode > 0 ? rad(28) : ankleMode < 0 ? -rad(18) : 0;
+    const ankleAngle = ankleBase + (ankleMode >= 0 ? rad(3.0) : -rad(3.0)) * curlBrace;
     bd.limbFrames(f, J, { yaw: 0, pitch: 0, stance: 2 * legZ, ankleAngle }, { thumbAxis: () => [0, 1, 0] });
     // Guarantee open-chain foot rotation follows the curling tibia cleanly
     for (const sd of ['R', 'L']) {
@@ -5218,11 +5181,14 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const rCam = (0.26 + 0.06 * Math.sin(clamp((kd - 10) / 110, 0, 1) * Math.PI)) * s;
     const magScale = 0.5 * (rCam / Math.max(0.15, dPad));
 
+    // Active handle-pull internal pair (lifter pulls handles UP & BACK toward chest -> handle pulls hand FORWARD & DOWN)
+    const handlePullMag = 0.28 * (0.35 + 0.65 * curlBrace);
+    const handleDir = V.norm([0.48, -0.88, 0]); // reaction of front handle ON pulling hand
+
     // Machine pads & steel frame
     const padTh = 0.068 * s, padW = 0.36 * s;
     const thighPadLen = body.Lf * 0.78;
     const thighEnd = V.addm([crestX, crestY, 0], thighDir, thighPadLen);
-    const kneePivot = [J.K.R[0], J.K.R[1], 0];
     const baseY = 0.026 * s;
     const railX0 = kneePivot[0] - 0.14 * s;
     const railX1 = chestEnd[0] + 0.12 * s;
@@ -5269,6 +5235,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       externalLoads: [
         { id: 'rollerR', kind: 'directed_force', seg: 'tibR', p: padContactR, dir: xs, massShare: 0.5, magScale, gripMode: null, label: 'Ankle roller pad' },
         { id: 'rollerL', kind: 'directed_force', seg: 'tibL', p: padContactL, dir: xs, massShare: 0.5, magScale, gripMode: null, label: 'Ankle roller pad' },
+        { id: 'handleR', kind: 'internal_pair', seg: 'handR', segB: 'thorax', p: J.G.R, dir: handleDir, massShare: 0, magScale: handlePullMag, gripMode: 'hang', label: 'Handle anchor' },
+        { id: 'handleL', kind: 'internal_pair', seg: 'handL', segB: 'thorax', p: J.G.L, dir: handleDir, massShare: 0, magScale: handlePullMag, gripMode: 'hang', label: 'Handle anchor' },
       ],
       supports: [
         { id: 'pad_thorax', kind: 'pad', seg: 'thorax', p: pTorsoPad, normal: padN_torso, friction: 0.55, stiffness: 1.0 },
@@ -5286,7 +5254,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           type: 'weightStack',
           pos: stackPos,
           loadFrac: stackLoadFrac,
-          liftFrac: clamp(p, 0, 1),
+          liftFrac: pc,
           width: 0.26 * s,
           depth: 0.14 * s,
           height: 1.02 * s,
@@ -5302,7 +5270,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         { p: [0.04 * s, 0, 0], rx: 0.96 * s, rz: 0.44 * s, alpha: 0.40 },
         { p: [stackPos[0], 0, stackPos[2]], rx: 0.22 * s, rz: 0.16 * s, alpha: 0.30 },
       ],
-      meta: { phi: Math.PI / 2 + torsoTilt, lum: rad(-3), thor: 0, kappa, hipAngle: hipRad, ankleAngle, rCam, p, retract: rad(4), elevate: rad(2) },
+      meta: { phi: Math.PI / 2 + bodyTilt, lum: lumDyn, thor: rad(-1.2) * curlBrace, kappa, hipAngle: hipRad, ankleAngle, rCam, p: pc, retract: retDyn, elevate: elevDyn },
     };
   }
 
@@ -5542,10 +5510,11 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     const aY = body.ankleH + heelRise * 0.78;
     const xA = -body.mid * Math.cos(psi);
 
+    const slack = (t.style === 'floor' && pc <= 1e-4 && o.ramp != null) ? clamp(o.ramp, 0, 1) : 1;
     const src = isLower ? kn.low : kn;
-    const thS = spline1D(src.thS, pc);
-    const thT = spline1D(src.thT, pc);
-    const phi = spline1D(src.phi, pc);
+    const thS = spline1D(src.thS, pc) - rad(4.0) * (1 - slack);
+    const thT = spline1D(src.thT, pc) - rad(3.2) * (1 - slack);
+    const phi = spline1D(src.phi, pc) + rad(3.4) * (1 - slack);
 
     const dzStand = stance / 2 - body.hipHalf;
     const wKnee = smooth(0.0, 0.25, Math.abs(thS) / rad(15));
@@ -5559,15 +5528,15 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 
     // Subtle lumbar tension during floor pull, upright braced during catch & recovery
     const bx = BEND.x(o.pct);
-    const lum = rad(2) * (1 - smooth(0.32, 0.52, pc)) + rad(3) * bx * (1 - smooth(0.35, 0.55, pc)) - (isLower ? 0 : rad(2.0) * Math.sin(Math.PI * smooth(0.46, 0.62, pc)));
-    const thor = rad(1.5) * (1 - smooth(0.36, 0.56, pc));
+    const lum = rad(2.2) * (1 - slack) + rad(2) * (1 - smooth(0.32, 0.52, pc)) + rad(3) * bx * (1 - smooth(0.35, 0.55, pc)) - (isLower ? 0 : rad(2.0) * Math.sin(Math.PI * smooth(0.46, 0.62, pc)));
+    const thor = rad(2.5) * (1 - slack) + rad(1.5) * (1 - smooth(0.36, 0.56, pc));
     // Strong scapular shrug peaking through 2nd pull -> turnover, settling into front-rack elevation
     const shrug = isLower ? 0.45 * smooth(0.65, 0.90, pc) : smooth(0.38, 0.54, pc) * (1 - 0.55 * smooth(0.62, 0.76, pc));
-    const elev = rad(-4) + rad(26) * shrug;
-    const retract = lerp(rad(-5), rad(-9), isLower ? smooth(0.60, 0.85, pc) : smooth(0.56, 0.74, pc));
+    const elev = rad(-4) + rad(3.2) * (1 - slack) + rad(26) * shrug;
+    const retract = lerp(rad(-5) - rad(4) * (1 - slack), rad(-9), isLower ? smooth(0.60, 0.85, pc) : smooth(0.56, 0.74, pc));
 
     const f = bd.trunk(body, M.rotZ(-(phi - lum)), [hx, hy, 0], {
-      lumbar: lum, thoracic: thor, neck: 0.45 * Math.max(0, phi), retract, elevate: elev,
+      lumbar: lum, thoracic: thor, neck: 0.45 * Math.max(0, phi) - rad(2.2) * (1 - slack), retract, elevate: elev,
     });
 
     const gripH = ((t.grip || 0.62) * s) / 2;
@@ -5579,7 +5548,9 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 
     let xB = spline1D(src.xB, pc);
     let yB;
-    if (isLower) {
+    if (t.style === 'floor' && pc <= 1e-4) {
+      yB = kn.y00;
+    } else if (isLower) {
       // Strictly linear vertical bar height in p for smooth, low-acceleration controlled lowering
       // (Wb/Wst stays in ~0.65..1.35 and peak speed <= 1.35 m/s, zero biceps or clamping spikes!)
       const sL = pc / 0.90;
@@ -5681,7 +5652,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         poleL = [lerp(q2[0], p3[0], aRack), lerp(q2[1], p3[1], aRack), lerp(q2[2], p3[2], aRack)];
       }
       const pole = M.ap(f.thorax.R, V.norm(poleL));
-      if ((!isLower && pc <= 0.54) || (isLower && pc <= 0.44 && V.dist(J.S[sd], tgt) >= (body.Lh + body.Lfa + body.Lgrip) * 0.98)) {
+      if ((!isLower && pc <= 0.54 && slack >= 0.995) || (isLower && pc <= 0.44 && V.dist(J.S[sd], tgt) >= (body.Lh + body.Lfa + body.Lgrip) * 0.98)) {
         // Straight-arm pull / straight-arm floor return: exact collinear shoulder -> elbow -> wrist -> bar (180 deg)
         const uArm = V.norm(V.sub(tgt, J.S[sd]));
         J.E[sd] = V.addm(J.S[sd], uArm, body.Lh);
@@ -5858,23 +5829,28 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       J.W[sd] = [wX, wY, sg * zBar];
     }
 
+    const pc = clamp(p, 0, 1);
+    const isPress = !!(opts.conc || opts.asc);
+    const drivePulse = isPress ? 4 * pc * (1 - pc) * (0.85 + 0.30 * pc) : 0;
+
     // Smooth torso lean & shoulder descent (p = 0 lockout -> p = 1 bottom)
-    const phi = lerp(leanMax * 0.28, leanMax, smooth(0.0, 0.92, p));
+    const phi = lerp(leanMax * 0.28, leanMax, smooth(0.0, 0.92, pc)) + rad(1.8) * drivePulse;
     const sYTop = wY + reachMax - 0.014 * s;
     // depth=0.68 -> upper arm ~parallel (shoulder ~elbow height); depth=1.0 -> shoulder drops below elbow
     const dropFrac = clamp((depth - 0.65) / 0.35, -0.25, 1.25);
     const sYBot = Math.max(barY + 0.06 * s, wY + body.Lfa * 0.96 - 0.24 * dropFrac * body.Lh);
-    const sYTarget = lerp(sYTop, sYBot, p);
+    const sYTarget = lerp(sYTop, sYBot, pc);
 
-    // Scapular posture: slight depression at lockout, natural elevation + mild anterior tilt at deep bottom
-    const elevate = lerp(rad(-4), rad(11) * depth, p);
-    const retract = lerp(rad(3), rad(9), p);
-    const lumFlex = rad(4) + 0.14 * phi;
-    const thFlex = rad(5) + 0.16 * phi;
+    // Scapular posture: strong active depression at lockout (-6.5 deg), natural elevation + retraction at bottom
+    const elevate = lerp(rad(-6.5), rad(11) * depth, pc);
+    const retract = lerp(rad(2.5), rad(10), pc);
+    const lumFlex = rad(3.5) + 0.16 * phi + rad(1.6) * drivePulse;
+    const thFlex = rad(4.5) + 0.16 * phi;
     // Neck looks slightly forward/down in chest dip, neutral in upright tricep dip
-    const neckAng = -0.35 * phi;
+    const neckAng = -0.35 * phi - rad(2.0) * drivePulse;
+    const ankleSuspend = lerp(rad(22), rad(15), pc);
 
-    // Build trunk + hanging bent-knee legs for a candidate pelvis offset [px, py]
+    // Build trunk + actively stabilized suspended hollow-body legs for a candidate pelvis offset [px, py]
     const buildBody = (px, py) => {
       const f = B0.trunk(body, M.rotZ(-phi), [px, py, 0], {
         lumbar: -lumFlex,
@@ -5883,8 +5859,9 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         retract,
         elevate,
       });
-      const hipAng = phi * 0.35 + rad(14); // thighs angle gently down & slightly back
-      const kneeBend = rad(78);            // knees bent cleanly behind, well clear of floor
+      // Suspended hip & knee counter-stabilize pendulum swing smoothly as torso leans into the bottom and drives up
+      const hipAng = phi * 0.42 + rad(10) + rad(4.5) * pc - rad(3.2) * drivePulse;
+      const kneeBend = lerp(rad(66), rad(83), pc) + rad(4.0) * drivePulse;
       for (const sd of ['R', 'L']) {
         const sg = sideOf(sd);
         J.S[sd] = B0.ghWorld(f, body, sd);
@@ -5913,7 +5890,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         J.E[sd] = ik2(J.S[sd], J.W[sd], body.Lh, body.Lfa, pole).mid;
         J.P[sd] = pole;
       }
-      B0.limbFrames(f, J, { ankleAngle: rad(18) }, { thumbAxis: [1, 0, 0] });
+      B0.limbFrames(f, J, { ankleAngle: ankleSuspend }, { thumbAxis: [1, 0, 0] });
       const mp = B0.massPoints({ frames: f, J }, body);
       let mx = 0, mt = 0;
       for (const q of mp) { mx += q.m * q.p[0]; mt += q.m; }
@@ -5935,8 +5912,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       J.E[sd] = ik2(J.S[sd], J.W[sd], body.Lh, body.Lfa, pole).mid;
       J.P[sd] = pole;
     }
-    // Neutral thumbs-forward grip on parallel bars; feet suspended in plantarflexion
-    B0.limbFrames(f, J, { ankleAngle: rad(18) }, { thumbAxis: [1, 0, 0] });
+    // Neutral thumbs-forward grip on parallel bars; feet suspended in active plantarflexion
+    B0.limbFrames(f, J, { ankleAngle: ankleSuspend }, { thumbAxis: [1, 0, 0] });
 
     const beltPt = [f.pelvis.p[0] + 0.01 * s, f.pelvis.p[1] - 0.28 * s, 0];
     const externalLoads = [];
@@ -8499,8 +8476,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   LAB.CONNECTIVE = { ITEMS, BY_ID, MUSCLE_MAP, forMuscle, meshAssoc, resolvePoint };
 })(typeof window !== 'undefined' ? window : globalThis);
 
-// generated by tools/checks.cjs on 2026-12-01 — do not edit
-(function () { const LAB = (globalThis.LAB = globalThis.LAB || {}); LAB.CHECKS = {"lifter":{"height":178,"mass":81},"refs":{"squat":150,"bench":110,"deadlift":200,"ohp":65},"checks":[{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, conventional deadlift","study":0.976,"model":0.721,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, conventional deadlift","study":0.995,"model":0.742,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, conventional deadlift","study":0.655,"model":0.589,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, conventional deadlift","study":0.885,"model":0.558,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, conventional deadlift","study":0.909,"model":2.522,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, conventional deadlift","study":0.991,"model":0.805,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, sumo deadlift","study":1.042,"model":0.834,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, sumo deadlift","study":0.98,"model":0.886,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, sumo deadlift","study":0.669,"model":0.586,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, sumo deadlift","study":0.632,"model":0.623,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, sumo deadlift","study":0.928,"model":null,"note":"the model barely uses it below the knees","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, sumo deadlift","study":0.897,"model":0.882,"note":"","tol":0.2,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, conventional deadlift","study":1.27,"model":1.357,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, sumo deadlift","study":1.27,"model":1.375,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, trap-bar deadlift","study":1.591,"model":1.421,"tol":0.3,"ok":true},{"src":"lee18","kind":"exercise","label":"Glutes: Romanian ÷ conventional deadlift","study":0.91,"model":0.971,"tol":0.2,"ok":true},{"src":"lee18","kind":"exercise","label":"Front quad: Romanian ÷ conventional deadlift","study":0.431,"model":0.217,"tol":0.2,"ok":false},{"src":"andersen18","kind":"exercise","label":"Outer hamstring: trap-bar ÷ conventional deadlift","study":0.781,"model":0.837,"tol":0.15,"ok":true},{"src":"ridao20","kind":"exercise","label":"Front shoulder: 30° incline ÷ flat bench","study":1.269,"model":1.443,"tol":0.25,"ok":true},{"src":"larsen21","kind":"strength","label":"Max bench, close grip ÷ standard","study":0.952,"model":0.734,"note":"narrow vs medium grip, same lifters","tol":0.06,"ok":false},{"src":"larsen21","kind":"strength","label":"Max bench, wide grip ÷ standard","study":1.008,"model":0.959,"note":"wide vs medium grip, same lifters","tol":0.06,"ok":true},{"src":"ridao20","kind":"strength","label":"Max bench, 30° incline ÷ standard","study":0.778,"model":0.724,"note":"30° incline vs flat, same lifters","tol":0.06,"ok":true},{"src":"andersen18","kind":"strength","label":"Max deadlift, trap bar ÷ standard","study":1.019,"model":0.963,"note":"hex bar vs barbell, same lifters","tol":0.06,"ok":true},{"src":"coratella22","kind":"strength","label":"Max overhead press, behind the neck ÷ standard","study":0.927,"model":0.978,"note":"behind the neck vs front, same lifters","tol":0.06,"ok":true}],"dyn":[{"src":"shoji25","kind":"bend","label":"Hip-to-bar lever, deadlift at 90% ÷ 60% 1RM","study":0.95,"model":0.937,"tol":0.02,"ok":true},{"src":"escamilla01","kind":"rom","label":"Bar travel, sumo ÷ conventional deadlift","study":0.9,"model":0.926,"tol":0.05,"note":"the national-meet summary gives 0.82 (Cissik on Escamilla 2000)","ok":true},{"src":"swinton11","kind":"scale","label":"Peak low-back moment, deadlift at 80% ÷ 10% 1RM","study":1.824,"model":3.482,"tol":0.3,"ok":false},{"src":"chol","kind":"moment","label":"Peak low-back moment, 90 kg lifter, 260 kg conventional deadlift, N·m","study":988,"model":1072.819,"tol":120,"ok":true},{"src":"chol","kind":"moment","label":"Sumo ÷ conventional peak low-back moment","study":0.9,"model":0.792,"tol":0.06,"ok":false}]}; })();
+// generated by tools/checks.cjs on 2026-12-09 — do not edit
+(function () { const LAB = (globalThis.LAB = globalThis.LAB || {}); LAB.CHECKS = {"lifter":{"height":178,"mass":81},"refs":{"squat":150,"bench":110,"deadlift":200,"ohp":65},"checks":[{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, conventional deadlift","study":0.976,"model":0.731,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, conventional deadlift","study":0.995,"model":0.752,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, conventional deadlift","study":0.655,"model":0.614,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, conventional deadlift","study":0.885,"model":0.632,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, conventional deadlift","study":0.909,"model":1.393,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, conventional deadlift","study":0.991,"model":0.861,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gluteus maximus (main buttock): effort above the knees ÷ below, sumo deadlift","study":1.042,"model":0.81,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Biceps femoris, long head (outer hamstring): effort above the knees ÷ below, sumo deadlift","study":0.98,"model":0.858,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Adductor magnus (big inner thigh): effort above the knees ÷ below, sumo deadlift","study":0.669,"model":0.628,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Vastus lateralis (outer quad): effort above the knees ÷ below, sumo deadlift","study":0.632,"model":0.617,"note":"","tol":0.2,"ok":true},{"src":"hanen25","kind":"profile","label":"Gastrocnemius (calf): effort above the knees ÷ below, sumo deadlift","study":0.928,"model":1.583,"note":"","tol":0.2,"ok":false},{"src":"hanen25","kind":"profile","label":"Longissimus, lumbar fibres (low-back erector): effort above the knees ÷ below, sumo deadlift","study":0.897,"model":0.922,"note":"","tol":0.2,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, conventional deadlift","study":1.27,"model":1.362,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, sumo deadlift","study":1.27,"model":1.38,"tol":0.3,"ok":true},{"src":"fletcher25","kind":"pair","label":"Glutes ÷ outer hamstring, trap-bar deadlift","study":1.591,"model":1.423,"tol":0.3,"ok":true},{"src":"lee18","kind":"exercise","label":"Glutes: Romanian ÷ conventional deadlift","study":0.91,"model":0.985,"tol":0.2,"ok":true},{"src":"lee18","kind":"exercise","label":"Front quad: Romanian ÷ conventional deadlift","study":0.431,"model":0.598,"tol":0.2,"ok":true},{"src":"andersen18","kind":"exercise","label":"Outer hamstring: trap-bar ÷ conventional deadlift","study":0.781,"model":0.846,"tol":0.15,"ok":true},{"src":"ridao20","kind":"exercise","label":"Front shoulder: 30° incline ÷ flat bench","study":1.269,"model":1.456,"tol":0.25,"ok":true},{"src":"larsen21","kind":"strength","label":"Max bench, close grip ÷ standard","study":0.952,"model":0.736,"note":"narrow vs medium grip, same lifters","tol":0.06,"ok":false},{"src":"larsen21","kind":"strength","label":"Max bench, wide grip ÷ standard","study":1.008,"model":0.959,"note":"wide vs medium grip, same lifters","tol":0.06,"ok":true},{"src":"ridao20","kind":"strength","label":"Max bench, 30° incline ÷ standard","study":0.778,"model":0.729,"note":"30° incline vs flat, same lifters","tol":0.06,"ok":true},{"src":"andersen18","kind":"strength","label":"Max deadlift, trap bar ÷ standard","study":1.019,"model":0.984,"note":"hex bar vs barbell, same lifters","tol":0.06,"ok":true},{"src":"coratella22","kind":"strength","label":"Max overhead press, behind the neck ÷ standard","study":0.927,"model":0.986,"note":"behind the neck vs front, same lifters","tol":0.06,"ok":true}],"dyn":[{"src":"shoji25","kind":"bend","label":"Hip-to-bar lever, deadlift at 90% ÷ 60% 1RM","study":0.95,"model":0.96,"tol":0.02,"ok":true},{"src":"escamilla01","kind":"rom","label":"Bar travel, sumo ÷ conventional deadlift","study":0.9,"model":0.927,"tol":0.05,"note":"the national-meet summary gives 0.82 (Cissik on Escamilla 2000)","ok":true},{"src":"swinton11","kind":"scale","label":"Peak low-back moment, deadlift at 80% ÷ 10% 1RM","study":1.824,"model":3.474,"tol":0.3,"ok":false},{"src":"chol","kind":"moment","label":"Peak low-back moment, 90 kg lifter, 260 kg conventional deadlift, N·m","study":988,"model":1072.009,"tol":120,"ok":true},{"src":"chol","kind":"moment","label":"Sumo ÷ conventional peak low-back moment","study":0.9,"model":0.793,"tol":0.06,"ok":false}]}; })();
 
 /* msk: whole-body muscle-level static optimization.
    Each frame all active joint moments and girdle/grip forces from inverse dynamics are shared among
@@ -9311,7 +9288,127 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       Object.assign(out.rme, wrPart.rme);
     }
 
+    // Snapshot pure net-torque-driving activation & force (N) before co-contraction / impedance stiffness
+    out.aDrive = Object.assign({}, out.a);
+    out.FDrive = Object.assign({}, out.F);
+
+    // Generalized load-bearing joint impedance & kinetic-chain co-contraction (zero lift checks!)
+    applyKineticTightness(out, res, pose, body, str, k, brace);
+
     return out;
+  }
+
+  // Movement-agnostic neuromuscular joint stiffness & co-contraction (Hogan 1984; Cholewicki & McGill 1996):
+  // Joints transmitting large internal RNE reaction forces (|Fjoint|), floor drive shear, shelf compression,
+  // or active postural arch/retraction stiffen via agonist-antagonist co-contraction even when net M_joint ~ 0.
+  // Blended via hypot(a, imp*(1-a)) so a=1.0 (1RM calibration & strength limits) is preserved to machine precision.
+  function applyKineticTightness(out, res, pose, body, str, k, brace) {
+    const j = res.joints || {};
+    const bw = Math.max(350, (body && body.mass ? body.mass : 80) * 9.81);
+    const meta = (pose && pose.meta) || {};
+    const capOf = (id) => (str.F[id] || 400) * (k[GROUPS[id]] || 1);
+    const boost = (id, imp) => {
+      if (!(imp > 0.005)) return;
+      const impC = Math.min(0.42, imp);
+      const a0 = out.a[id] || 0;
+      if (a0 >= 0.995) return;
+      const a1 = Math.hypot(a0, impC * Math.max(0, 1 - a0));
+      if (a1 > a0) {
+        out.a[id] = a1;
+        out.F[id] = a1 * capOf(id);
+      }
+    };
+
+    // 1. Closed-chain floor rooting & horizontal leg-drive transmission (zero when feet are suspended/unloaded!)
+    const fs = res.footSup;
+    let vLoad = 0, hDrive = 0;
+    if (fs && fs.active) {
+      // Subtract single-leg passive weight (~0.161 BW) so lightly resting feet don't over-fire
+      vLoad = clamp((fs.Fy - 0.165 * bw) / (0.85 * bw), 0, 1.20);
+      hDrive = clamp(fs.Fx / (0.21 * bw), 0, 1.25);
+    }
+    if (vLoad > 0.01 || hDrive > 0.01) {
+      const qImp = 0.14 * vLoad + 0.24 * hDrive;
+      for (const id of ['vast_lat', 'vast_med', 'vast_int']) boost(id, qImp);
+      // Biarticular rectus femoris flexes the hip, so strong hip-extension moments reciprocally inhibit its floor-bracing share
+      const hipExtM = (j.hip && j.hip.M) || 0;
+      const rfGate = 1 - 0.72 * smooth(35, 165, hipExtM);
+      boost('rect_fem', 0.12 * vLoad * rfGate + 0.22 * hDrive);
+
+      const gImp = 0.15 * vLoad + 0.24 * hDrive;
+      boost('glute_max', gImp);
+      boost('glute_med', 0.14 * vLoad + 0.20 * hDrive);
+      boost('glute_min', 0.12 * vLoad + 0.16 * hDrive);
+      boost('add_magnus', 0.12 * vLoad + 0.18 * hDrive);
+      boost('add_longus', 0.09 * vLoad + 0.14 * hDrive);
+      boost('tfl', 0.10 * vLoad + 0.15 * hDrive);
+
+      // Biarticular hamstring knee/hip co-stabilization during closed-chain drive & standing pillar lock
+      const hImp = 0.09 * vLoad + 0.14 * hDrive;
+      for (const id of ['bf_long', 'semimem', 'semiten']) boost(id, hImp);
+
+      // Ankle plantarflexor & shin rooting into the floor
+      const cImp = 0.18 * vLoad + 0.22 * hDrive;
+      boost('soleus', cImp);
+      boost('gastroc', 0.17 * vLoad + 0.20 * hDrive);
+      boost('tib_post', 0.11 * vLoad + 0.15 * hDrive);
+      boost('per_long', 0.11 * vLoad + 0.15 * hDrive);
+      boost('per_brev', 0.10 * vLoad + 0.13 * hDrive);
+      boost('tib_ant', 0.10 * vLoad + 0.16 * hDrive);
+    }
+
+    // 2. Axial spine anti-buckling, 360-deg IAP core wall, and active spinal arch bridge
+    const spineF = Math.max((j.lumbar && j.lumbar.F) || 0, (j.thoracolumbar && j.thoracolumbar.F) || 0);
+    const fSpine = clamp((spineF - 0.45 * bw) / (1.50 * bw), 0, 1.20);
+    const scapF = (j.scap && j.scap.F) || 0;
+    const shF = (j.shoulder && j.shoulder.F) || 0;
+    const archAmt = clamp(meta.arch || 0, 0, 1);
+    const archBridge = archAmt * clamp(0.35 + 0.65 * hDrive + 0.45 * (Math.max(scapF, shF) / bw), 0, 1.25);
+
+    const br = clamp(brace || 0, 0, 0.44);
+    for (const id of ['rect_abd', 'obliques', 'int_obl']) boost(id, br * 0.88);
+    boost('ql', 0.55 * br + 0.12 * fSpine);
+
+    const erImp = 0.14 * fSpine + 0.25 * archBridge + 0.35 * br;
+    for (const id of ['long_thor', 'iliocost_thor', 'spinalis', 'multifidus']) boost(id, erImp);
+    for (const id of ['long_lumb', 'iliocost_lumb']) boost(id, 0.12 * fSpine + 0.23 * archBridge + 0.30 * br);
+    boost('semispinalis', 0.12 * fSpine + 0.20 * archBridge + 0.28 * br);
+
+    // 3. Upper-back bar shelf, active scapular retraction/depression, and lat-to-pelvis force transfer
+    const shelfLoad = clamp(((j.scap && j.scap.Fshelf) || 0) / (0.48 * bw), 0, 1.25);
+    const upperLoad = clamp(Math.max(scapF, shF) / (0.55 * bw), 0, 1.25);
+    const retFrac = clamp((meta.retract || 0) / rad(14), 0, 1.25);
+    const depFrac = clamp(-(meta.elevate || 0) / rad(7), 0, 1.25);
+
+    const retTight = retFrac * clamp(0.25 + 0.75 * upperLoad + 0.5 * shelfLoad, 0, 1.25);
+    const depTight = depFrac * clamp(0.20 + 0.80 * upperLoad, 0, 1.25);
+
+    boost('lats', 0.22 * shelfLoad + 0.17 * retTight + 0.22 * depTight + 0.22 * br);
+    boost('teres_major', 0.14 * shelfLoad + 0.12 * retTight + 0.16 * depTight);
+    boost('trap_mid', 0.26 * shelfLoad + 0.26 * retTight);
+    boost('rhomb_major', 0.24 * shelfLoad + 0.25 * retTight);
+    boost('rhomb_minor', 0.22 * shelfLoad + 0.23 * retTight);
+    boost('trap_lower', 0.20 * shelfLoad + 0.22 * retTight + 0.24 * depTight);
+    boost('trap_upper', 0.28 * shelfLoad + 0.10 * upperLoad * clamp((meta.elevate || 0) / rad(12), 0, 1));
+    boost('delt_post', 0.18 * shelfLoad + 0.14 * retTight);
+    boost('serratus', 0.16 * upperLoad * (1 - 0.35 * clamp(retFrac, 0, 1)));
+
+    // Glenohumeral centration co-contraction under heavy arm load
+    if (upperLoad > 0.05) {
+      const cuffImp = 0.16 * upperLoad + 0.10 * shelfLoad;
+      for (const id of ['supraspinatus', 'infraspinatus', 'subscapularis', 'teres_minor']) boost(id, cuffImp);
+    }
+
+    // 4. Barbell / handle crush-grip & wrist-lock co-contraction
+    const handF = (j.wrist && j.wrist.F) || (j.grip && j.grip.Fhand) || 0;
+    const fHand = clamp((handF - 15) / (0.55 * bw), 0, 1.25);
+    if (fHand > 0.02) {
+      for (const id of ['fdp', 'fds', 'fpl', 'fcu', 'fcr']) boost(id, 0.23 * fHand);
+      boost('palmaris', 0.18 * fHand);
+      for (const id of ['ecrl', 'ecrb', 'ecu', 'ext_dig']) boost(id, 0.19 * fHand);
+      boost('brachioradialis', 0.15 * fHand + 0.12 * shelfLoad);
+      boost('biceps', 0.14 * shelfLoad);
+    }
   }
 
   // ---------- Muscle Groups ----------
@@ -10000,7 +10097,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
 
     float lam      = clamp(uStrain, 0.58, 1.55);
     float isoScale = clamp(pow(1.0 / lam, 0.95), 0.62, 1.68);
-    float actSwell = uAct * 0.42;
+    float actSwell = pow(clamp(uAct, 0.0, 1.4), 0.78) * 0.44;
     float radMult  = 1.0 + ((isoScale - 1.0) + actSwell + uGirth * 0.35) * bellyEnv;
 
     float gather   = sinU * (0.40 - aU);
@@ -10411,10 +10508,13 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     float gMax = mix(1.08, 1.18, cPos * vBelly);
     vec3 bellyCol = baseAdj * mix(gMin, gMax, groove);
 
-    // Subtle traveling contraction wave when actively shortening/lengthening
-    if (abs(uFlow) > 0.01 && (uAct > 0.18 || (uAtlas > 0.5 && cPos > 0.15))) {
-      float amp = uAtlas > 0.5 ? (0.06 + 0.08 * cPos) : clamp((uAct - 0.18) * 0.22, 0.0, 0.16);
-      float pulse = 0.5 + 0.5 * sin(w * 95.0 - uFlow * uTime * 7.5);
+    // Traveling contraction wave when shortening/lengthening, or standing fiber tension shimmer when isometrically braced
+    if (abs(uFlow) > 0.01 && (uAct > 0.15 || (uAtlas > 0.5 && cPos > 0.15))) {
+      bool isIso = abs(uFlow) < 0.6;
+      float amp = uAtlas > 0.5 ? (0.06 + 0.08 * cPos) : clamp((uAct - 0.15) * (isIso ? 0.17 : 0.22), 0.0, 0.16);
+      float pulse = isIso
+        ? (0.5 + 0.5 * sin(w * 115.0) * sin(uTime * 11.5))
+        : (0.5 + 0.5 * sin(w * 95.0 - uFlow * uTime * 7.5));
       bellyCol *= mix(1.0 - amp * 0.5, 1.0 + amp, pulse);
     }
     vec3 tendCol = uTendCol * tendGrain;
@@ -14284,127 +14384,6 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
     ctx.restore();
   };
-  // Unified kinetic-chain force-transmission conduits: renders exact RNE internal joint forces
-  // flowing from active supports (floor/pads/bars) through skeletal segments into external loads.
-  RP.forceChain = function (sc) {
-    const fv = sc.res && sc.res.forceViz;
-    if (!fv || !fv.chain || !fv.chain.length) return;
-    const ctx = this.ctx, d = this.dpr;
-    const dimMul = sc.selJoint ? 0.62 : 1.0;
-    const tNow = sc.time || 0;
-
-    // Project and depth-sort back-to-front so nearer limbs read crisply in 3/4 view
-    const segs = [];
-    let zMin = 1e9, zMax = -1e9;
-    for (let i = 0; i < fv.chain.length; i++) {
-      const c = fv.chain[i];
-      const p = this.pj(c.a), q = this.pj(c.b);
-      const len2 = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (len2 < 2.5 * d) continue;
-      const z = (p[2] + q[2]) * 0.5;
-      if (z < zMin) zMin = z;
-      if (z > zMax) zMax = z;
-      segs.push({ c, p, q, len2, z });
-    }
-    if (!segs.length) return;
-    segs.sort((u, v) => u.z - v.z);
-    const zSpan = Math.max(0.15, zMax - zMin);
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.setLineDash([]);
-
-    for (let i = 0; i < segs.length; i++) {
-      const { c, p, q, len2, z } = segs[i];
-      const depthF = 0.68 + 0.32 * clamp((z - zMin) / zSpan, 0, 1);
-      const isContact = c.kind === 'contact';
-      const al = depthF * dimMul * (isContact ? 0.72 : 0.98);
-      const n = c.norm;
-      const wCore = (1.05 + 3.85 * n) * d * (isContact ? 0.78 : 1.0);
-
-      // 1. Dark contrast sheath so force stream stays razor-sharp over bright active muscles
-      ctx.strokeStyle = 'rgba(6,18,24,' + ((0.36 + 0.30 * n) * al).toFixed(3) + ')';
-      ctx.lineWidth = wCore + 3.2 * d;
-      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
-
-      // 2. Soft luminous cyan aura proportional to load
-      ctx.strokeStyle = 'rgba(110,224,245,' + ((0.10 + 0.28 * n) * al).toFixed(3) + ')';
-      ctx.lineWidth = wCore * 2.15;
-      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
-
-      // 3. Bright core filament (ice-cyan for compression/shear, pale mint-ice for axial tension)
-      const coreCol = c.mode === 'tens' ? 'rgba(198,250,242,' : 'rgba(155,238,255,';
-      ctx.strokeStyle = coreCol + ((0.44 + 0.54 * n) * al).toFixed(3) + ')';
-      ctx.lineWidth = wCore;
-      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
-
-      // 4. Directional flow chevrons marching strictly along a -> b (visible both playing & paused!)
-      const dx = q[0] - p[0], dy = q[1] - p[1];
-      const ux = dx / len2, uy = dy / len2;
-      const nx = -uy, ny = ux;
-      const step = 28 * d;
-      const speed = 0.85 + 0.75 * n;
-      const phase = ((tNow * speed) % 1 + 1) % 1;
-      const count = Math.max(1, Math.floor(len2 / step));
-      const sz = (3.0 + 2.8 * n) * d * (isContact ? 0.82 : 1.0);
-      const wing = sz * 0.72;
-
-      for (let k = 0; k < count; k++) {
-        // Place chevrons evenly along the segment, avoiding clipping right on top of endpoints
-        const uPos = count === 1
-          ? (0.28 + 0.44 * phase)
-          : ((k + phase) / count);
-        if (uPos < 0.08 || uPos > 0.92) continue;
-        // Fade gently near segment ends so pulses flow smoothly through joints
-        const edgeFade = Math.min(1, Math.min(uPos - 0.06, 0.94 - uPos) * 8);
-        const ca = al * (0.62 + 0.38 * n) * edgeFade;
-        if (ca < 0.08) continue;
-
-        const cx = p[0] + dx * uPos, cy = p[1] + dy * uPos;
-        const tipX = cx + ux * sz * 0.55, tipY = cy + uy * sz * 0.55;
-        const backX = cx - ux * sz * 0.48, backY = cy - uy * sz * 0.48;
-
-        ctx.beginPath();
-        ctx.moveTo(backX + nx * wing, backY + ny * wing);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(backX - nx * wing, backY - ny * wing);
-        ctx.strokeStyle = 'rgba(6,18,24,' + (0.82 * ca).toFixed(3) + ')';
-        ctx.lineWidth = (2.4 + 1.1 * n) * d;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(238,253,255,' + ca.toFixed(3) + ')';
-        ctx.lineWidth = (1.25 + 0.75 * n) * d;
-        ctx.stroke();
-      }
-    }
-
-    // 5. Junction relay dots & external contact anchors (support inputs & load targets)
-    for (const nd of fv.nodes || []) {
-      const s = this.pj(nd.p);
-      const n = clamp(Math.sqrt((nd.F || 100) / 1150), 0.24, 1.0);
-      if (nd.kind === 'support') {
-        const r = (4.2 + 2.8 * n) * d;
-        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
-        ctx.fillStyle = 'rgba(143,227,240,' + (0.22 * dimMul).toFixed(3) + ')'; ctx.fill();
-        ctx.strokeStyle = 'rgba(175,244,255,' + (0.88 * dimMul).toFixed(3) + ')';
-        ctx.lineWidth = 1.5 * d; ctx.stroke();
-        ctx.beginPath(); ctx.arc(s[0], s[1], 2.1 * d, 0, 6.2832);
-        ctx.fillStyle = 'rgba(238,253,255,' + (0.95 * dimMul).toFixed(3) + ')'; ctx.fill();
-      } else if (nd.kind === 'load') {
-        const r = (3.8 + 2.2 * n) * d;
-        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
-        ctx.strokeStyle = 'rgba(233,239,236,' + (0.85 * dimMul).toFixed(3) + ')';
-        ctx.lineWidth = 1.5 * d; ctx.stroke();
-      } else {
-        const r = (2.0 + 1.4 * n) * d;
-        ctx.beginPath(); ctx.arc(s[0], s[1], r + 1.1 * d, 0, 6.2832);
-        ctx.fillStyle = 'rgba(6,18,24,' + (0.65 * dimMul).toFixed(3) + ')'; ctx.fill();
-        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
-        ctx.fillStyle = 'rgba(195,246,255,' + (0.88 * dimMul).toFixed(3) + ')'; ctx.fill();
-      }
-    }
-    ctx.restore();
-  };
   RP.forcesOverlay = function (sc) {
     const res = sc.res, fv = res && res.forceViz;
     if (!fv) return;
@@ -14413,7 +14392,6 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     for (const g of fv.guides || []) {
       this.seg3(g.a, g.b, 'rgba(143,227,240,0.42)', 1, g.dash || [3, 3]);
     }
-    this.forceChain(sc);
     for (const v of fv.vectors || []) {
       const fMag = V.len(v.F);
       if (fMag < 1) continue;
@@ -20299,7 +20277,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     if (!S.playing || !f) return fl;
     for (const it of liveState(f).items) {
       if (it.v < 0.08) continue;
-      const d = it.mode === 'con' ? 1 : it.mode === 'ecc' ? -1 : 0;
+      const d = it.mode === 'con' ? 1 : it.mode === 'ecc' ? -1 : (it.v >= 0.16 ? 0.35 : 0);
       if (!d) continue;
       const row = ROW_BY_ID[it.id];
       if (row) for (const mid of row.ids) fl[mid] = d;
