@@ -1070,7 +1070,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
             <button type="button" data-view="overlay" aria-pressed="false">Overlay</button>
           </div>
           <button type="button" class="tbtn" id="paint"></button>
-          <button type="button" class="tbtn dot" id="forces" aria-pressed="true">Forces</button>
+          <button type="button" class="tbtn dot" id="forces" aria-pressed="true" title="Show force transmission through the body, external loads, and moment arms">Forces</button>
           <button type="button" class="tbtn morph-trig" id="morphBtn" aria-pressed="false" title="Explore short vs. long body proportions live">Body morph</button>
         </div>
         <div class="morphbar" id="morphBar" role="region" aria-label="Body proportions extremes explorer" hidden>
@@ -2339,6 +2339,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
   }
 
   // Distribute remaining global wrench across K >= 1 pad supports with unilateral R_ny >= 0
+  // Non-gripping pads distribute horizontal/lateral friction proportionally to normal contact Ry (Coulomb),
+  // preventing unloaded pads (Ry = 0, e.g. arched bench pelvis) from leaking leg-drive shear.
   function solvePadSupports(pads, FxNeed, FyNeed, FzNeed, MzNeed, extBySeg) {
     // Group symmetric R/L pads sharing the same sagittal station (x, y)
     const stations = [];
@@ -2348,50 +2350,64 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         if (Math.hypot(s.x - sup.p[0], s.y - sup.p[1]) < 0.03) { st = s; break; }
       }
       if (!st) {
-        st = { x: sup.p[0], y: sup.p[1], w: 0, sups: [] };
+        st = { x: sup.p[0], y: sup.p[1], w: 0, mu: 0, gripped: false, sups: [] };
         stations.push(st);
       }
       st.w += (sup.stiffness != null ? sup.stiffness : 1.0);
+      st.mu = Math.max(st.mu, sup.friction != null ? sup.friction : 0.55);
+      if (sup.gripMode) st.gripped = true;
       st.sups.push(sup);
     }
 
     const K = stations.length;
-    const Wsum = stations.reduce((s, st) => s + st.w, 0) || 1;
-    // Distribute horizontal & lateral shear proportionally to station stiffness
-    const Rx = stations.map((st) => (st.w / Wsum) * FxNeed);
-    const Rz = stations.map((st) => (st.w / Wsum) * FzNeed);
-    let MzY = MzNeed;
-    for (let i = 0; i < K; i++) MzY += stations[i].y * Rx[i];
-
-    // Solve unilateral R_ky >= 0 minimizing sum (R_ky^2 / w_k) s.t. sum R_ky = FyNeed, sum x_k R_ky = MzY
+    let wShear = stations.map((st) => st.w);
+    let Rx = new Array(K).fill(0), Rz = new Array(K).fill(0);
     const Ry = new Array(K).fill(0);
-    const active = new Array(K).fill(true);
-    for (let it = 0; it < K + 1; it++) {
-      let W0 = 0, W1 = 0, W2 = 0, cnt = 0;
-      for (let i = 0; i < K; i++) {
-        if (!active[i]) { Ry[i] = 0; continue; }
-        W0 += stations[i].w;
-        W1 += stations[i].w * stations[i].x;
-        W2 += stations[i].w * stations[i].x * stations[i].x;
-        cnt++;
+
+    // 2-pass coupled solve: Pass 0 uses stiffness weights, Pass 1 weights pad friction by solved normal load Ry
+    for (let pass = 0; pass < 2; pass++) {
+      const Ws = wShear.reduce((s, v) => s + v, 0) || 1;
+      Rx = wShear.map((v) => (v / Ws) * FxNeed);
+      Rz = wShear.map((v) => (v / Ws) * FzNeed);
+      let MzY = MzNeed;
+      for (let i = 0; i < K; i++) MzY += stations[i].y * Rx[i];
+
+      // Solve unilateral R_ky >= 0 minimizing sum (R_ky^2 / w_k) s.t. sum R_ky = FyNeed, sum x_k R_ky = MzY
+      const active = new Array(K).fill(true);
+      for (let it = 0; it < K + 1; it++) {
+        let W0 = 0, W1 = 0, W2 = 0, cnt = 0;
+        for (let i = 0; i < K; i++) {
+          if (!active[i]) { Ry[i] = 0; continue; }
+          W0 += stations[i].w;
+          W1 += stations[i].w * stations[i].x;
+          W2 += stations[i].w * stations[i].x * stations[i].x;
+          cnt++;
+        }
+        if (cnt === 0) break;
+        if (cnt === 1 || Math.abs(W0 * W2 - W1 * W1) < 1e-10) {
+          for (let i = 0; i < K; i++) Ry[i] = active[i] ? Math.max(0, (stations[i].w / (W0 || 1)) * FyNeed) : 0;
+          break;
+        }
+        const det = W0 * W2 - W1 * W1;
+        const lam0 = (W2 * FyNeed - W1 * MzY) / det;
+        const lam1 = (-W1 * FyNeed + W0 * MzY) / det;
+        let worst = -1, minVal = -1e-6;
+        for (let i = 0; i < K; i++) {
+          if (!active[i]) continue;
+          Ry[i] = stations[i].w * (lam0 + lam1 * stations[i].x);
+          if (Ry[i] < minVal) { minVal = Ry[i]; worst = i; }
+        }
+        if (worst < 0) break;
+        active[worst] = false;
+        Ry[worst] = 0;
       }
-      if (cnt === 0) break;
-      if (cnt === 1 || Math.abs(W0 * W2 - W1 * W1) < 1e-10) {
-        for (let i = 0; i < K; i++) Ry[i] = active[i] ? Math.max(0, (stations[i].w / (W0 || 1)) * FyNeed) : 0;
-        break;
+
+      if (pass === 0 && K > 1) {
+        const nextW = stations.map((st, i) => (st.gripped ? st.w : Math.max(0, Ry[i]) * st.mu));
+        const sumNext = nextW.reduce((s, v) => s + v, 0);
+        if (sumNext > 1e-3) wShear = nextW;
+        else break;
       }
-      const det = W0 * W2 - W1 * W1;
-      const lam0 = (W2 * FyNeed - W1 * MzY) / det;
-      const lam1 = (-W1 * FyNeed + W0 * MzY) / det;
-      let worst = -1, minVal = -1e-6;
-      for (let i = 0; i < K; i++) {
-        if (!active[i]) continue;
-        Ry[i] = stations[i].w * (lam0 + lam1 * stations[i].x);
-        if (Ry[i] < minVal) { minVal = Ry[i]; worst = i; }
-      }
-      if (worst < 0) break;
-      active[worst] = false;
-      Ry[worst] = 0;
     }
 
     const reactions = [];
@@ -2648,7 +2664,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
         // Direction from foot toward pelvis/upper back (-X toward head, +Y vertical)
         const H = J.H[side];
         const dxSign = H ? Math.sign(H[0] - A[0]) || -1 : -1;
-        const Ffoot = [dxSign * Fdrv * 0.72, wLeg + Fdrv * 0.69, 0];
+        const Ffoot = [dxSign * Fdrv * 0.65, wLeg + Fdrv * 0.60, 0];
         if (ldFac > 0.02) legDriveActive = true;
         // During active leg drive, pressure shifts slightly forward toward the ball of the foot
         const copShiftX = ldFac > 0.02 ? -dxSign * (body.toe || 0.18) * 0.38 * ldFac : 0;
@@ -3073,11 +3089,208 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
 
     // ---- Stage 4c: Generic res.forceViz (Zero Lift Checks!) ----
-    res.forceViz = buildForceViz(pose, res, evalLoads, padReactions, hasFloorOnly);
+    res.forceViz = buildForceViz(pose, body, res, evalLoads, padReactions, hasFloorOnly, Fjoint, extBySeg, by);
     return res;
   }
 
-  function buildForceViz(pose, res, evalLoads, padReactions, hasFloorOnly) {
+  // Movement-agnostic kinetic-chain force transmission extractor (Zero Lift Checks!).
+  // Uses exact Stage 4 RNE internal joint forces (Fjoint) + Kirchhoff Support->Load flux on BODY.TREE
+  // to emit directed 3D skeletal conduits showing how force travels from supports through the body to loads.
+  function buildForceChain(pose, body, Fjoint, extBySeg, by) {
+    const f = pose.frames, J = pose.J;
+    if (!f || !f.pelvis || !f.thorax) return { chain: [], nodes: [] };
+
+    const s = body.s, ts = body.ts || 1;
+    const pPelvis = f.pelvis.p;
+    const pLumbar = f.lumbar ? f.lumbar.p : pPelvis;
+    const pThorax = f.thorax.p;
+    const pUpper = toW(f.thorax, [0.02 * s, 0.225 * s * ts, 0]);
+
+    // 1. Gather per-segment external support flux (+S), external load flux (-L), and gravity weight (-W)
+    const FsupSeg = {}, FloadSeg = {}, Wseg = {};
+    let S_tot = 0, Lext_tot = 0, W_tot = 0;
+    for (const seg of TREE) {
+      let supM = 0, ldM = 0;
+      for (const w of extBySeg[seg.id] || []) {
+        if (w.kind === 'internal_pair') continue;
+        const m = V.len(w.F);
+        if (m < 1) continue;
+        if (w.kind === 'support') supM += m;
+        else ldM += m;
+      }
+      const wM = by[seg.id] ? V.len(by[seg.id].W) : 0;
+      FsupSeg[seg.id] = supM;
+      FloadSeg[seg.id] = ldM;
+      Wseg[seg.id] = wM;
+      S_tot += supM;
+      Lext_tot += ldM;
+      W_tot += wM;
+    }
+    const L_tot = Lext_tot + W_tot;
+
+    // 2. Post-order tree walk: Kirchhoff signed Support->Load flux & bridge membership
+    //    subFlux[id] > 0 => subtree is a net Support source => force flows seg -> parent
+    //    subFlux[id] < 0 => subtree is a net Load sink     => force flows parent -> seg
+    const subFlux = {}, subSup = {}, subLoad = {}, subW = {}, activeEdge = {};
+    const BW_MASS_THRESH = Math.max(185, 0.24 * W_tot); // heavy trunk mass (e.g. bodyweight dip), excludes single hanging limb (~16% BW)
+    for (let i = TREE.length - 1; i >= 0; i--) {
+      const seg = TREE[i], id = seg.id;
+      const q = (S_tot > 1 ? FsupSeg[id] / S_tot : 0) - (L_tot > 1 ? (FloadSeg[id] + Wseg[id]) / L_tot : 0);
+      let fl = q, ss = FsupSeg[id], sl = FloadSeg[id], sw = Wseg[id];
+      for (const ch of CHILDREN[id]) {
+        fl += subFlux[ch.id] || 0;
+        ss += subSup[ch.id] || 0;
+        sl += subLoad[ch.id] || 0;
+        sw += subW[ch.id] || 0;
+      }
+      subFlux[id] = fl;
+      subSup[id] = ss;
+      subLoad[id] = sl;
+      subW[id] = sw;
+
+      if (!seg.parent || !Fjoint[id]) { activeEdge[id] = false; continue; }
+      const Fmag = V.len(Fjoint[id]);
+      if (Fmag < 55) { activeEdge[id] = false; continue; }
+      const compSup = S_tot - ss;
+      const compLoad = Lext_tot - sl;
+      const compW = W_tot - sw;
+      // Edge is on an active kinetic transmission bridge iff Support sits on one side and Load (or whole-body trunk mass) sits on the other
+      const onSupToLoad = (ss > 18 && compLoad > 18) || (sl > 18 && compSup > 18);
+      const onSupToTrunk = (ss > 18 && compW > BW_MASS_THRESH) || (compSup > 18 && sw > BW_MASS_THRESH && ss <= 18 && sl <= 18);
+      activeEdge[id] = onSupToLoad || onSupToTrunk;
+    }
+
+    const chain = [];
+    const nodes = [];
+    const nodeSeen = [];
+    const addNode = (p, F, kind) => {
+      if (!p) return;
+      for (const n of nodeSeen) {
+        if (V.dist(n.p, p) < 0.025) {
+          n.F = Math.max(n.F, F);
+          if (kind !== 'joint') n.kind = kind;
+          return;
+        }
+      }
+      const nd = { p: p.slice(), F, kind };
+      nodeSeen.push(nd);
+      nodes.push(nd);
+    };
+
+    const pushLink = (pProx, pDist, segId, Fvec, dirToParent, kind) => {
+      if (!pProx || !pDist) return;
+      const len = V.dist(pProx, pDist);
+      if (len < 0.015) return;
+      const F = V.len(Fvec);
+      if (F < 45) return;
+      // Orient a -> b strictly in physical Support -> Load transmission direction
+      const a = dirToParent ? pDist : pProx;
+      const b = dirToParent ? pProx : pDist;
+      const u = V.mul(V.sub(pDist, pProx), 1 / len);
+      // Fjoint[seg] is force parent exerts ON seg at pProx:
+      // pulling seg toward parent (dot(Fjoint, u) < 0) => tension; pushing seg away from parent (dot > 0) => compression
+      const axFrac = V.dot(Fvec, u) / F;
+      const mode = axFrac > 0.30 ? 'comp' : axFrac < -0.30 ? 'tens' : 'shear';
+      const norm = clamp(Math.sqrt(F / 1150), 0.24, 1.0);
+      chain.push({ a: a.slice(), b: b.slice(), F, norm, mode, seg: segId, kind });
+      if (kind === 'bone') {
+        addNode(a, F, 'joint');
+        addNode(b, F, 'joint');
+      }
+    };
+
+    // 3. Emit active skeletal bone conduits along anatomical axes
+    for (const sd of ['R', 'L']) {
+      // Lower limb: foot -> ankle -> knee -> hip -> pelvis
+      const A = J.A && J.A[sd], K = J.K && J.K[sd], H = J.H && J.H[sd];
+      const femId = 'fem' + sd, tibId = 'tib' + sd, footId = 'foot' + sd;
+      if (activeEdge[femId] && H) {
+        const dirP = (subFlux[femId] || 0) >= 0;
+        pushLink(pPelvis, H, femId, Fjoint[femId], dirP, 'bone');
+        if (activeEdge[tibId] && K) {
+          pushLink(H, K, femId, Fjoint[femId], dirP, 'bone');
+        }
+      }
+      if (activeEdge[tibId] && K && A && activeEdge[footId]) {
+        const dirP = (subFlux[tibId] || 0) >= 0;
+        pushLink(K, A, tibId, Fjoint[tibId], dirP, 'bone');
+      }
+
+      // Upper limb: upperThorax -> shoulder -> elbow -> wrist
+      const S = J.S && J.S[sd], E = J.E && J.E[sd], W = J.W && J.W[sd];
+      const scapId = 'scap' + sd, humId = 'hum' + sd, faId = 'fa' + sd, handId = 'hand' + sd;
+      if (activeEdge[scapId] && S) {
+        const dirP = (subFlux[scapId] || 0) >= 0;
+        pushLink(pUpper, S, scapId, Fjoint[scapId], dirP, 'bone');
+      }
+      if (activeEdge[humId] && S && E && (activeEdge[faId] || activeEdge[handId])) {
+        const dirP = (subFlux[humId] || 0) >= 0;
+        pushLink(S, E, humId, Fjoint[humId], dirP, 'bone');
+      }
+      if (activeEdge[faId] && E && W && activeEdge[handId]) {
+        const dirP = (subFlux[faId] || 0) >= 0;
+        pushLink(E, W, faId, Fjoint[faId], dirP, 'bone');
+      }
+    }
+
+    // Axial spine column: pelvis -> lumbar (L5/S1) -> thorax (T12/L1) -> upperThorax (T2/T3)
+    if (activeEdge.lumbar && Fjoint.lumbar) {
+      const dirP = (subFlux.lumbar || 0) >= 0;
+      pushLink(pPelvis, pLumbar, 'lumbar', Fjoint.lumbar, dirP, 'bone');
+    }
+    if (activeEdge.thorax && Fjoint.thorax) {
+      const dirP = (subFlux.thorax || 0) >= 0;
+      pushLink(pLumbar, pThorax, 'thorax', Fjoint.thorax, dirP, 'bone');
+      pushLink(pThorax, pUpper, 'thorax', Fjoint.thorax, dirP, 'bone');
+    }
+
+    // 4. Emit external contact bridges (Support -> Bone Hub, or Bone Hub -> Load)
+    const hubForSeg = (segId, wp) => {
+      if (segId === 'pelvis') return pPelvis;
+      if (segId === 'lumbar') return pLumbar;
+      if (segId === 'thorax') return pUpper;
+      if (segId === 'footR' || segId === 'footL') return J.A && J.A[segId.slice(-1)];
+      if (segId === 'handR' || segId === 'handL') return J.W && J.W[segId.slice(-1)];
+      if (segId === 'tibR' || segId === 'tibL') return J.K && J.K[segId.slice(-1)];
+      if (segId === 'femR' || segId === 'femL') {
+        const sd = segId.slice(-1), H = J.H && J.H[sd], K = J.K && J.K[sd];
+        if (!H || !K) return H || K;
+        const d = V.sub(K, H), l2 = V.dot(d, d) || 1;
+        const t = clamp(V.dot(V.sub(wp, H), d) / l2, 0.15, 0.85);
+        return V.addm(H, d, t);
+      }
+      return f[segId] ? f[segId].p : null;
+    };
+
+    for (const seg of TREE) {
+      const id = seg.id;
+      for (const w of extBySeg[id] || []) {
+        if (w.kind === 'internal_pair') continue;
+        const fm = V.len(w.F);
+        if (fm < 45) continue;
+        // Skip external supports on isolated non-active distal limbs (e.g. unweighted pad)
+        const isSup = w.kind === 'support';
+        const hub = hubForSeg(id, w.p);
+        if (!hub) continue;
+        // If support enters bone: a = w.p -> b = hub; if load exits bone: a = hub -> b = w.p
+        const dist = V.dist(w.p, hub);
+        addNode(w.p, fm, isSup ? 'support' : 'load');
+        if (dist >= 0.025) {
+          const norm = clamp(Math.sqrt(fm / 1150), 0.24, 1.0);
+          chain.push({
+            a: (isSup ? w.p : hub).slice(),
+            b: (isSup ? hub : w.p).slice(),
+            F: fm, norm, mode: isSup ? 'comp' : 'load', seg: id, kind: 'contact',
+          });
+          addNode(hub, fm, 'joint');
+        }
+      }
+    }
+
+    return { chain, nodes };
+  }
+
+  function buildForceViz(pose, body, res, evalLoads, padReactions, hasFloorOnly, Fjoint, extBySeg, by) {
     const vectors = [], brackets = [], guides = [], rings = [];
     const j = res.joints, J = pose.J;
     const loadRef = Math.max(150, res.load || 0, 500);
@@ -3195,7 +3408,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
           origin: [res.cop[0], 0, res.cop[2]],
           F: res.grfVec.slice(),
           bilateral: true, showLine: false,
-          scale: 0.24 / Math.max(260, fMag * 2),
+          scale: 0.26 / Math.max(240, fMag * 1.35),
         });
       }
     }
@@ -3208,7 +3421,8 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
       if (!jk || !jk.pos || !jk.active) continue;
       rings.push({ joint: k, pos: jk.pos, q: 0, bilateral: false });
     }
-    return { vectors, brackets, guides, rings };
+    const { chain, nodes } = Fjoint ? buildForceChain(pose, body, Fjoint, extBySeg, by) : { chain: [], nodes: [] };
+    return { vectors, brackets, guides, rings, chain, nodes };
   }
 
   // ============================================================================
@@ -14070,6 +14284,127 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     }
     ctx.restore();
   };
+  // Unified kinetic-chain force-transmission conduits: renders exact RNE internal joint forces
+  // flowing from active supports (floor/pads/bars) through skeletal segments into external loads.
+  RP.forceChain = function (sc) {
+    const fv = sc.res && sc.res.forceViz;
+    if (!fv || !fv.chain || !fv.chain.length) return;
+    const ctx = this.ctx, d = this.dpr;
+    const dimMul = sc.selJoint ? 0.62 : 1.0;
+    const tNow = sc.time || 0;
+
+    // Project and depth-sort back-to-front so nearer limbs read crisply in 3/4 view
+    const segs = [];
+    let zMin = 1e9, zMax = -1e9;
+    for (let i = 0; i < fv.chain.length; i++) {
+      const c = fv.chain[i];
+      const p = this.pj(c.a), q = this.pj(c.b);
+      const len2 = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len2 < 2.5 * d) continue;
+      const z = (p[2] + q[2]) * 0.5;
+      if (z < zMin) zMin = z;
+      if (z > zMax) zMax = z;
+      segs.push({ c, p, q, len2, z });
+    }
+    if (!segs.length) return;
+    segs.sort((u, v) => u.z - v.z);
+    const zSpan = Math.max(0.15, zMax - zMin);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([]);
+
+    for (let i = 0; i < segs.length; i++) {
+      const { c, p, q, len2, z } = segs[i];
+      const depthF = 0.68 + 0.32 * clamp((z - zMin) / zSpan, 0, 1);
+      const isContact = c.kind === 'contact';
+      const al = depthF * dimMul * (isContact ? 0.72 : 0.98);
+      const n = c.norm;
+      const wCore = (1.05 + 3.85 * n) * d * (isContact ? 0.78 : 1.0);
+
+      // 1. Dark contrast sheath so force stream stays razor-sharp over bright active muscles
+      ctx.strokeStyle = 'rgba(6,18,24,' + ((0.36 + 0.30 * n) * al).toFixed(3) + ')';
+      ctx.lineWidth = wCore + 3.2 * d;
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+
+      // 2. Soft luminous cyan aura proportional to load
+      ctx.strokeStyle = 'rgba(110,224,245,' + ((0.10 + 0.28 * n) * al).toFixed(3) + ')';
+      ctx.lineWidth = wCore * 2.15;
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+
+      // 3. Bright core filament (ice-cyan for compression/shear, pale mint-ice for axial tension)
+      const coreCol = c.mode === 'tens' ? 'rgba(198,250,242,' : 'rgba(155,238,255,';
+      ctx.strokeStyle = coreCol + ((0.44 + 0.54 * n) * al).toFixed(3) + ')';
+      ctx.lineWidth = wCore;
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+
+      // 4. Directional flow chevrons marching strictly along a -> b (visible both playing & paused!)
+      const dx = q[0] - p[0], dy = q[1] - p[1];
+      const ux = dx / len2, uy = dy / len2;
+      const nx = -uy, ny = ux;
+      const step = 28 * d;
+      const speed = 0.85 + 0.75 * n;
+      const phase = ((tNow * speed) % 1 + 1) % 1;
+      const count = Math.max(1, Math.floor(len2 / step));
+      const sz = (3.0 + 2.8 * n) * d * (isContact ? 0.82 : 1.0);
+      const wing = sz * 0.72;
+
+      for (let k = 0; k < count; k++) {
+        // Place chevrons evenly along the segment, avoiding clipping right on top of endpoints
+        const uPos = count === 1
+          ? (0.28 + 0.44 * phase)
+          : ((k + phase) / count);
+        if (uPos < 0.08 || uPos > 0.92) continue;
+        // Fade gently near segment ends so pulses flow smoothly through joints
+        const edgeFade = Math.min(1, Math.min(uPos - 0.06, 0.94 - uPos) * 8);
+        const ca = al * (0.62 + 0.38 * n) * edgeFade;
+        if (ca < 0.08) continue;
+
+        const cx = p[0] + dx * uPos, cy = p[1] + dy * uPos;
+        const tipX = cx + ux * sz * 0.55, tipY = cy + uy * sz * 0.55;
+        const backX = cx - ux * sz * 0.48, backY = cy - uy * sz * 0.48;
+
+        ctx.beginPath();
+        ctx.moveTo(backX + nx * wing, backY + ny * wing);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(backX - nx * wing, backY - ny * wing);
+        ctx.strokeStyle = 'rgba(6,18,24,' + (0.82 * ca).toFixed(3) + ')';
+        ctx.lineWidth = (2.4 + 1.1 * n) * d;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(238,253,255,' + ca.toFixed(3) + ')';
+        ctx.lineWidth = (1.25 + 0.75 * n) * d;
+        ctx.stroke();
+      }
+    }
+
+    // 5. Junction relay dots & external contact anchors (support inputs & load targets)
+    for (const nd of fv.nodes || []) {
+      const s = this.pj(nd.p);
+      const n = clamp(Math.sqrt((nd.F || 100) / 1150), 0.24, 1.0);
+      if (nd.kind === 'support') {
+        const r = (4.2 + 2.8 * n) * d;
+        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
+        ctx.fillStyle = 'rgba(143,227,240,' + (0.22 * dimMul).toFixed(3) + ')'; ctx.fill();
+        ctx.strokeStyle = 'rgba(175,244,255,' + (0.88 * dimMul).toFixed(3) + ')';
+        ctx.lineWidth = 1.5 * d; ctx.stroke();
+        ctx.beginPath(); ctx.arc(s[0], s[1], 2.1 * d, 0, 6.2832);
+        ctx.fillStyle = 'rgba(238,253,255,' + (0.95 * dimMul).toFixed(3) + ')'; ctx.fill();
+      } else if (nd.kind === 'load') {
+        const r = (3.8 + 2.2 * n) * d;
+        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
+        ctx.strokeStyle = 'rgba(233,239,236,' + (0.85 * dimMul).toFixed(3) + ')';
+        ctx.lineWidth = 1.5 * d; ctx.stroke();
+      } else {
+        const r = (2.0 + 1.4 * n) * d;
+        ctx.beginPath(); ctx.arc(s[0], s[1], r + 1.1 * d, 0, 6.2832);
+        ctx.fillStyle = 'rgba(6,18,24,' + (0.65 * dimMul).toFixed(3) + ')'; ctx.fill();
+        ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, 6.2832);
+        ctx.fillStyle = 'rgba(195,246,255,' + (0.88 * dimMul).toFixed(3) + ')'; ctx.fill();
+      }
+    }
+    ctx.restore();
+  };
   RP.forcesOverlay = function (sc) {
     const res = sc.res, fv = res && res.forceViz;
     if (!fv) return;
@@ -14078,6 +14413,7 @@ details.bgrp[open] .bgchev{transform:rotate(45deg)}
     for (const g of fv.guides || []) {
       this.seg3(g.a, g.b, 'rgba(143,227,240,0.42)', 1, g.dash || [3, 3]);
     }
+    this.forceChain(sc);
     for (const v of fv.vectors || []) {
       const fMag = V.len(v.F);
       if (fMag < 1) continue;
